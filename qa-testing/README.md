@@ -10,6 +10,7 @@ This folder is the single entry point for QA strategy, traceability, reusable te
 4. [`qa information/TEST_CASE_TEMPLATE.md`](qa%20information/TEST_CASE_TEMPLATE.md) and [`qa information/BUG_REPORT_TEMPLATE.md`](qa%20information/BUG_REPORT_TEMPLATE.md) — case and defect templates.
 5. [`qa information/RELEASE_CHECKLIST.md`](qa%20information/RELEASE_CHECKLIST.md) — milestone and release gates.
 6. [`qa information/GITHUB_QA_WORKFLOW.md`](qa%20information/GITHUB_QA_WORKFLOW.md) — issue and pull-request QA flow.
+7. [`qa information/FINAL_QA_REPORT.md`](qa%20information/FINAL_QA_REPORT.md) — current execution evidence, feature matrix, release gates, and demo disposition.
 
 ## Verification commands
 
@@ -26,7 +27,7 @@ Run from `mobile-ui/TeamApp/`:
 npx.cmd tsc --noEmit
 ```
 
-Current baseline: `python manage.py check` passes. The backend test command discovers 39 tests but the local PostgreSQL test database is blocked by an existing `finance_savingsgoal` table. The mobile type check currently reports missing Playwright types and existing React Native web type errors.
+Current baseline as of 2026-11-30: `python manage.py check` passes and the isolated backend suite passes all 42 tests. Mobile lint passes with warnings. Mobile TypeScript is currently blocked by missing Playwright types and an existing React Native web typing error. Android/iOS device execution and web E2E execution require an additional device/simulator and test-runner setup; see [`FINAL_QA_REPORT.md`](qa%20information/FINAL_QA_REPORT.md).
 
 ## Local phone testing
 

@@ -270,9 +270,21 @@ export async function createAccount(payload: Pick<ApiAccount, 'name' | 'account_
   return response.json() as Promise<ApiAccount>;
 }
 
-export async function updateAccount(id: number, payload: Pick<ApiAccount, 'name' | 'account_type' | 'opening_balance_minor'>): Promise<ApiAccount> {
+export async function updateAccount(id: number, payload: Pick<ApiAccount, 'name' | 'account_type'>): Promise<ApiAccount> {
   const response = await authenticatedFetch(`/accounts/${id}/`, {
     method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return response.json() as Promise<ApiAccount>;
+}
+
+export async function adjustAccountBalance(
+  id: number,
+  payload: { amount_minor: number; adjustment_direction: 'increase' | 'decrease'; occurred_on: string },
+): Promise<ApiAccount> {
+  const response = await authenticatedFetch(`/accounts/${id}/adjust-balance/`, {
+    method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });

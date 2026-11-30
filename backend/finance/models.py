@@ -51,12 +51,18 @@ class Transaction(TimeStampedModel):
         INCOME = "income", "Income"
         EXPENSE = "expense", "Expense"
         TRANSFER = "transfer", "Transfer"
+        ADJUSTMENT = "adjustment", "Balance adjustment"
+
+    class AdjustmentDirection(models.TextChoices):
+        INCREASE = "increase", "Increase"
+        DECREASE = "decrease", "Decrease"
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="transactions")
     account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="transactions")
     category = models.ForeignKey(Category, on_delete=models.PROTECT, null=True, blank=True, related_name="transactions")
     transaction_type = models.CharField(max_length=10, choices=TransactionType.choices)
     amount_minor = models.BigIntegerField(validators=[MinValueValidator(1)])
+    adjustment_direction = models.CharField(max_length=8, choices=AdjustmentDirection.choices, null=True, blank=True)
     currency = models.CharField(max_length=3, default="USD")
     occurred_on = models.DateField()
     merchant = models.CharField(max_length=160, blank=True)
