@@ -16,7 +16,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 
 from .models import Account, Budget, Category, Goal, GoalContribution, RecurringTransaction, Transaction
 from .permissions import IsOwner
-from .serializers import AccountSerializer, BudgetSerializer, CategorySerializer, GoalContributionSerializer, GoalSerializer, RecurringTransactionSerializer, TransactionSerializer, UserSerializer
+from .serializers import AccountSerializer, BalanceAdjustmentSerializer, BudgetSerializer, CategorySerializer, GoalContributionSerializer, GoalSerializer, RecurringTransactionSerializer, TransactionSerializer, UserSerializer
 from .services import account_balance_minor, advance_recurring_transaction, budget_performance_report, budget_spent_minor, budget_spent_minor_for_period, category_report, \
         cash_flow_report, financial_summary, goal_progress, monthly_report, import_transactions as import_transactions_service
 
@@ -48,6 +48,23 @@ class AccountViewSet(OwnedModelViewSet):
         response = super().retrieve(request, *args, **kwargs)
         response.data["balance_minor"] = account_balance_minor(self.get_object())
         return response
+
+    @action(detail=True, methods=["post"], url_path="adjust-balance")
+    def adjust_balance(self, request, *args, **kwargs):
+        account = self.get_object()
+        adjustment = BalanceAdjustmentSerializer(data=request.data, context={"request": request, "account": account})
+        adjustment.is_valid(raise_exception=True)
+        Transaction.objects.create(
+            owner=request.user,
+            account=account,
+            transaction_type=Transaction.TransactionType.ADJUSTMENT,
+            adjustment_direction=adjustment.validated_data["adjustment_direction"],
+            amount_minor=adjustment.validated_data["amount_minor"],
+            currency=account.currency,
+            occurred_on=adjustment.validated_data["occurred_on"],
+            merchant="Balance adjustment",
+        )
+        return Response(AccountSerializer(account, context={"request": request}).data, status=status.HTTP_200_OK)
 
 
 class CategoryViewSet(OwnedModelViewSet):

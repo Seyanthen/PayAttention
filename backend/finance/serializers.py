@@ -63,7 +63,7 @@ class CategorySerializer(serializers.ModelSerializer):
 class TransactionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Transaction
-        fields = ["id", "account", "category", "transaction_type", "amount_minor", "currency", "occurred_on", "merchant", "note", "transfer_account", "created_at", "updated_at"]
+        fields = ["id", "account", "category", "transaction_type", "adjustment_direction", "amount_minor", "currency", "occurred_on", "merchant", "note", "transfer_account", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate(self, attrs):
@@ -72,6 +72,7 @@ class TransactionSerializer(serializers.ModelSerializer):
         transaction_type = attrs.get("transaction_type", getattr(self.instance, "transaction_type", None))
         category = attrs.get("category", getattr(self.instance, "category", None))
         transfer_account = attrs.get("transfer_account", getattr(self.instance, "transfer_account", None))
+        adjustment_direction = attrs.get("adjustment_direction", getattr(self.instance, "adjustment_direction", None))
 
         _validate_owned(account, user, "account")
         _validate_owned(category, user, "category")
@@ -83,6 +84,12 @@ class TransactionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"transfer_account": "Only transfers can specify a destination account."})
         if transaction_type == Transaction.TransactionType.TRANSFER and account and account == transfer_account:
             raise serializers.ValidationError({"transfer_account": "A transfer must use a different destination account."})
+        if transaction_type == Transaction.TransactionType.ADJUSTMENT and not adjustment_direction:
+            raise serializers.ValidationError({"adjustment_direction": "Balance adjustments require an increase or decrease direction."})
+        if transaction_type != Transaction.TransactionType.ADJUSTMENT and adjustment_direction:
+            raise serializers.ValidationError({"adjustment_direction": "Only balance adjustments can specify a direction."})
+        if transaction_type == Transaction.TransactionType.ADJUSTMENT and (category or transfer_account):
+            raise serializers.ValidationError({"transaction_type": "Balance adjustments cannot have a category or destination account."})
         if transaction_type == Transaction.TransactionType.INCOME and category and category.category_type != Category.CategoryType.INCOME:
             raise serializers.ValidationError({"category": "Income transactions require an income category."})
         if transaction_type == Transaction.TransactionType.EXPENSE and category and category.category_type != Category.CategoryType.EXPENSE:
@@ -91,6 +98,19 @@ class TransactionSerializer(serializers.ModelSerializer):
 
     def validate_currency(self, value):
         return _normalize_currency(value)
+
+
+class BalanceAdjustmentSerializer(serializers.Serializer):
+    amount_minor = serializers.IntegerField(min_value=1)
+    adjustment_direction = serializers.ChoiceField(choices=Transaction.AdjustmentDirection.choices)
+    occurred_on = serializers.DateField()
+
+    def validate(self, attrs):
+        account = self.context["account"]
+        user = _request_user(self)
+        if account.owner_id != getattr(user, "id", None):
+            raise serializers.ValidationError("You can only adjust an account that you own.")
+        return attrs
 
 
 class BudgetSerializer(serializers.ModelSerializer):

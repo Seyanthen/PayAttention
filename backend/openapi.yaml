@@ -68,6 +68,27 @@ paths:
         '204': {description: Account deleted}
         '401': {description: Authentication required}
         '404': {description: Account not found}
+  /accounts/{id}/adjust-balance/:
+    post:
+      description: Records a balance adjustment transaction for an owned account. Adjustments affect the account balance but are excluded from income and expense analytics.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount_minor, adjustment_direction, occurred_on]
+              properties:
+                amount_minor: {type: integer, minimum: 1, description: Absolute adjustment amount in minor currency units}
+                adjustment_direction: {type: string, enum: [increase, decrease]}
+                occurred_on: {type: string, format: date}
+      responses:
+        '200': {description: Updated account with calculated balance}
+        '400': {description: Invalid adjustment data}
+        '401': {description: Authentication required}
+        '404': {description: Account not found}
   /categories/:
     get: {responses: {'200': {description: User-owned categories}}}
     post: {responses: {'201': {description: Category created}}}

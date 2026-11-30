@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, required, validatePositiveDollarAmount } from '@/services/validation';
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
-import { ApiAccount, createAccount, deleteAccount as deleteAccountRequest, getAccounts, getApiErrorMessage, updateAccount } from '@/services/api';
+import { ApiAccount, adjustAccountBalance, createAccount, deleteAccount as deleteAccountRequest, getAccounts, getApiErrorMessage, updateAccount } from '@/services/api';
 import { addAccount, getAccounts as getSharedAccounts, hasPersistedAccounts, removeAccount, replaceAccount, replaceAccounts, subscribeToAccounts, type SharedAccount } from '@/services/account-store';
 import { BrandColors } from '@/constants/theme';
 
@@ -127,15 +127,30 @@ export default function AccountsScreen() {
     const payload = {
       name: name.trim() || 'New Account',
       account_type: accountTypeForApi(type),
-      opening_balance_minor: parsedBalance,
     } as const;
 
     try {
-      const saved = modalMode === 'edit' && selectedAccount?.persisted
-        ? await updateAccount(selectedAccount.id, payload)
-        : await createAccount(payload);
-      if (modalMode === 'edit' && selectedAccount) replaceAccount(accountFromApi(saved));
-      else addAccount(accountFromApi(saved));
+      if (modalMode === 'edit' && selectedAccount) {
+        if (!selectedAccount.persisted) {
+          replaceAccount({ ...selectedAccount, name: payload.name, type, balance: parsedBalance });
+          closeModal();
+          return;
+        }
+
+        let saved = await updateAccount(selectedAccount.id, payload);
+        const difference = parsedBalance - selectedAccount.balance;
+        if (difference !== 0) {
+          saved = await adjustAccountBalance(selectedAccount.id, {
+            amount_minor: Math.abs(difference),
+            adjustment_direction: difference > 0 ? 'increase' : 'decrease',
+            occurred_on: new Date().toISOString().slice(0, 10),
+          });
+        }
+        replaceAccount(accountFromApi(saved));
+      } else {
+        const saved = await createAccount({ ...payload, opening_balance_minor: parsedBalance });
+        addAccount(accountFromApi(saved));
+      }
       closeModal();
     } catch (error) {
       Alert.alert('Unable to save account', getApiErrorMessage(error));
@@ -250,6 +265,7 @@ export default function AccountsScreen() {
                 </View>
 
                 <Text style={styles.inputLabel}>Current balance in US dollars</Text>
+                {modalMode === 'edit' ? <Text style={styles.balanceHint}>Changes are recorded as a balance adjustment.</Text> : null}
                 <TextInput
                   style={styles.input}
                   value={balance}
@@ -348,6 +364,7 @@ const styles = StyleSheet.create({
   detailValue: { color: '#0f172a', fontSize: 17 },
   detailBalance: { color: '#15803d', fontSize: 28, fontWeight: 'bold', marginBottom: 24 },
   inputLabel: { color: '#334155', fontWeight: '600', marginBottom: 6, marginTop: 12 },
+  balanceHint: { color: '#64748b', fontSize: 12, marginBottom: 6 },
   input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, color: '#0f172a' },
   signButton: { alignSelf: 'flex-start', borderWidth: 1, borderColor: '#94a3b8', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, marginTop: 10 },
   negativeSignButton: { backgroundColor: '#fee2e2', borderColor: '#dc2626' },

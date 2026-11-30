@@ -23,6 +23,45 @@ class FinanceApiTests(APITestCase):
         Transaction.objects.create(owner=self.user, account=self.account, category=self.expense_category, transaction_type="expense", amount_minor=1250, occurred_on=date(2026, 1, 1))
         self.assertEqual(account_balance_minor(self.account), 8750)
 
+    def test_balance_adjustment_changes_account_balance_without_affecting_income_or_expenses(self):
+        increase = self.client.post(reverse("account-adjust-balance", args=[self.account.id]), {
+            "amount_minor": 2500,
+            "adjustment_direction": "increase",
+            "occurred_on": "2026-01-15",
+        }, format="json")
+        self.assertEqual(increase.status_code, 200)
+        self.assertEqual(increase.data["balance_minor"], 12500)
+
+        decrease = self.client.post(reverse("account-adjust-balance", args=[self.account.id]), {
+            "amount_minor": 500,
+            "adjustment_direction": "decrease",
+            "occurred_on": "2026-01-16",
+        }, format="json")
+        self.assertEqual(decrease.status_code, 200)
+        self.assertEqual(decrease.data["balance_minor"], 12000)
+        self.assertEqual(Transaction.objects.filter(account=self.account, transaction_type="adjustment").count(), 2)
+
+        summary = self.client.get(reverse("current-month-summary"))
+        self.assertEqual(summary.status_code, 200)
+        self.assertEqual(summary.data["total_income_minor"], 0)
+        self.assertEqual(summary.data["total_expenses_minor"], 0)
+
+    def test_balance_adjustment_is_owner_scoped_and_requires_direction(self):
+        foreign = Account.objects.create(owner=self.other_user, name="Other", opening_balance_minor=0)
+        response = self.client.post(reverse("account-adjust-balance", args=[foreign.id]), {
+            "amount_minor": 100,
+            "adjustment_direction": "increase",
+            "occurred_on": "2026-01-15",
+        }, format="json")
+        self.assertEqual(response.status_code, 404)
+
+        invalid = self.client.post(reverse("account-adjust-balance", args=[self.account.id]), {
+            "amount_minor": 100,
+            "occurred_on": "2026-01-15",
+        }, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("adjustment_direction", invalid.data)
+
     def test_sprint_one_income_expenses_and_total_balance(self):
         Transaction.objects.create(owner=self.user, account=self.account, category=self.income_category, transaction_type="income", amount_minor=200000, occurred_on=date(2026, 1, 1))
         Transaction.objects.create(owner=self.user, account=self.account, category=self.expense_category, transaction_type="expense", amount_minor=32700, occurred_on=date(2026, 1, 10))

@@ -30,6 +30,7 @@ type ApiTransaction = {
   account: number;
   category: number | null;
   transaction_type: TransactionKind;
+  adjustment_direction?: 'increase' | 'decrease' | null;
   amount_minor: number;
   occurred_on: string;
   merchant: string;
@@ -96,6 +97,7 @@ export default function TransactionsScreen() {
       timestamp: row.created_at ?? row.occurred_on,
       notes: row.note,
       kind: row.transaction_type,
+      adjustmentDirection: row.adjustment_direction ?? undefined,
     };
   }
 
@@ -180,7 +182,7 @@ export default function TransactionsScreen() {
   const totals = useMemo(() => transactions.reduce(
     (summary, transaction) => {
       if (transaction.kind === 'income') summary.income += transaction.amount;
-      else summary.expenses += transaction.amount;
+      else if (transaction.kind === 'expense') summary.expenses += transaction.amount;
       return summary;
     },
     { income: 0, expenses: 0 },
@@ -214,7 +216,7 @@ export default function TransactionsScreen() {
       merchant,
       amountDollars: amount,
       date,
-      transactionType: kind,
+      transactionType: kind === 'adjustment' ? 'expense' : kind,
       categoryType: kind === 'income' ? 'income' : kind === 'expense' ? 'expense' : undefined,
       account,
       transferAccount,
@@ -374,9 +376,9 @@ export default function TransactionsScreen() {
         <Text style={styles.sectionTitle}>Recent transactions</Text>
         {!isInitialLoading && !loadError && transactions.slice(0, 10).map((transaction) => (
           <Pressable accessibilityRole="button" key={transaction.id} style={({ pressed }) => [styles.transactionCard, pressed && styles.pressed]} onPress={() => setSelectedTransaction(transaction)}>
-            <View style={styles.transactionIcon}><Text style={styles.transactionIconText}>{transaction.kind === 'income' ? '+' : '−'}</Text></View>
+                  <View style={styles.transactionIcon}><Text style={styles.transactionIconText}>{transactionSign(transaction)}</Text></View>
             <View style={styles.transactionInfo}><Text style={styles.merchant}>{transaction.merchant}</Text><Text style={styles.transactionMeta}>{transaction.category} · {transaction.date}</Text></View>
-            <Text style={[styles.transactionAmount, transaction.kind === 'income' && styles.incomeText]}>{transaction.kind === 'income' ? '+' : '-'}{formatCurrency(transaction.amount)}</Text>
+                  <Text style={[styles.transactionAmount, transaction.kind === 'income' && styles.incomeText, transaction.kind === 'adjustment' && transaction.adjustmentDirection === 'increase' && styles.incomeText]}>{transactionSign(transaction)}{formatCurrency(transaction.amount)}</Text>
           </Pressable>
         ))}
         {!isInitialLoading && !loadError && transactions.length === 0 && <Text style={styles.emptyState}>No transactions match the current filters.</Text>}
@@ -398,7 +400,7 @@ export default function TransactionsScreen() {
                   style={styles.detailsScrollView}
                   contentContainerStyle={styles.detailsContent}
                   showsVerticalScrollIndicator={false}>
-                  <View style={styles.detailHero}><Text style={styles.detailMerchant}>{selectedTransaction.merchant}</Text><Text style={[styles.detailAmount, selectedTransaction.kind === 'income' && styles.incomeText]}>{selectedTransaction.kind === 'income' ? '+' : '-'}{formatCurrency(selectedTransaction.amount)}</Text></View>
+                  <View style={styles.detailHero}><Text style={styles.detailMerchant}>{selectedTransaction.merchant}</Text><Text style={[styles.detailAmount, selectedTransaction.kind === 'income' && styles.incomeText, selectedTransaction.kind === 'adjustment' && selectedTransaction.adjustmentDirection === 'increase' && styles.incomeText]}>{transactionSign(selectedTransaction)}{formatCurrency(selectedTransaction.amount)}</Text></View>
                   <DetailRow label="Category" value={selectedTransaction.category} /><DetailRow label="Account" value={selectedTransaction.account} /><DetailRow label="Date" value={selectedTransaction.date} /><DetailRow label="Type" value={selectedTransaction.kind[0].toUpperCase() + selectedTransaction.kind.slice(1)} />
                   {selectedTransaction.notes ? <DetailRow label="Notes" value={selectedTransaction.notes} /> : null}
                   <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${selectedTransaction.merchant}`} style={styles.deleteTransactionButton} onPress={deleteSelectedTransaction}><Text style={styles.deleteTransactionText}>Delete transaction</Text></Pressable>
@@ -410,7 +412,7 @@ export default function TransactionsScreen() {
                     <Pressable key={transaction.id} accessibilityRole="button" accessibilityLabel={`View ${transaction.merchant}`} style={({ pressed }) => [styles.historyTableRow, pressed && styles.pressed]} onPress={() => setSelectedTransaction(transaction)}>
                       <Text style={[styles.historyDate, styles.historyDateColumn]} numberOfLines={1}>{transaction.date}</Text>
                       <Text style={styles.historyTitle} numberOfLines={1}>{transaction.merchant}</Text>
-                      <Text style={[styles.historyAmount, styles.historyAmountColumn, transaction.kind === 'income' && styles.incomeText]}>{transaction.kind === 'income' ? '+' : '-'}{formatCurrency(transaction.amount)}</Text>
+                      <Text style={[styles.historyAmount, styles.historyAmountColumn, transaction.kind === 'income' && styles.incomeText, transaction.kind === 'adjustment' && transaction.adjustmentDirection === 'increase' && styles.incomeText]}>{transactionSign(transaction)}{formatCurrency(transaction.amount)}</Text>
                     </Pressable>
                   ))}
                 </ScrollView>
@@ -462,6 +464,10 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 
 function formatCurrency(value: number) { return `$${(Math.abs(value) / 100).toFixed(2)}`; }
 function formatToday() { return new Date().toISOString().slice(0, 10); }
+function transactionSign(transaction: Transaction) {
+  if (transaction.kind === 'income' || (transaction.kind === 'adjustment' && transaction.adjustmentDirection === 'increase')) return '+';
+  return '−';
+}
 
 function applyAccountBalanceChanges(transaction: Transaction, multiplier: 1 | -1) {
   const amount = transaction.amount * multiplier;
@@ -470,6 +476,9 @@ function applyAccountBalanceChanges(transaction: Transaction, multiplier: 1 | -1
     if (transaction.transferAccount) adjustAccountBalance(transaction.transferAccount, amount);
   } else if (transaction.kind === 'income') {
     adjustAccountBalance(transaction.account, amount);
+  } else if (transaction.kind === 'adjustment') {
+    const direction = transaction.adjustmentDirection === 'increase' ? 1 : -1;
+    adjustAccountBalance(transaction.account, amount * direction);
   } else {
     adjustAccountBalance(transaction.account, -amount);
   }

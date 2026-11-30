@@ -1,4 +1,4 @@
-export type TransactionKind = 'expense' | 'income' | 'transfer' | 'goal';
+export type TransactionKind = 'expense' | 'income' | 'transfer' | 'adjustment' | 'goal';
 
 export type Transaction = {
   id: number;
@@ -13,4 +13,5 @@ export type Transaction = {
   timestamp?: string;
   notes: string;
   kind: TransactionKind;
+  adjustmentDirection?: 'increase' | 'decrease';
 };
