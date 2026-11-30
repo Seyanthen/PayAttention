@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { router, useFocusEffect } from "expo-router";
 import {
     ActivityIndicator,
@@ -13,9 +13,12 @@ import { isMockAuthenticated, logout } from "@/services/auth";
 import { getApiErrorMessage, getCurrentMonthSummary, getMonthlyReport, getRecurringTransactions, type FinancialSummary, type RecurringTransaction } from "@/services/api";
 import RecurringTransactionsModal from "@/components/RecurringTransactionsModal";
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
+import { getLocalTransactions, subscribeToLocalTransactions } from '@/services/transaction-store';
+import type { Transaction } from '@/services/transaction-types';
+import { BrandColors } from '@/constants/theme';
 
 const spendingCategories = [
-    { name: "Housing", percentage: 42, color: "#2563eb" },
+    { name: "Housing", percentage: 42, color: BrandColors.primary },
     { name: "Food", percentage: 21, color: "#14b8a6" },
     { name: "Transportation", percentage: 14, color: "#f59e0b" },
     { name: "Entertainment", percentage: 12, color: "#8b5cf6" },
@@ -41,6 +44,7 @@ export default function DashboardScreen() {
     const [recurringModalVisible, setRecurringModalVisible] = useState(false);
     const [recurringModalMode, setRecurringModalMode] = useState<"list" | "create">("list");
     const [summary, setSummary] = useState<FinancialSummary | null>(null);
+    const localTransactions = useSyncExternalStore(subscribeToLocalTransactions, getLocalTransactions, getLocalTransactions);
     const [monthlySpendingData, setMonthlySpendingData] = useState(monthlySpending);
     const [spendingCategoriesData, setSpendingCategoriesData] = useState(spendingCategories);
     const [summaryLoading, setSummaryLoading] = useState(true);
@@ -57,7 +61,7 @@ export default function DashboardScreen() {
             const current = await getCurrentMonthSummary();
             if (!isMounted.current) return;
             setSummary(current);
-            setSpendingCategoriesData(toCategoryData(current));
+            setSpendingCategoriesData(toCategoryData(current, localTransactions));
             try {
                 const end = new Date();
                 const start = new Date(end.getFullYear(), end.getMonth() - 5, 1);
@@ -71,7 +75,7 @@ export default function DashboardScreen() {
         } finally {
             if (isMounted.current) setSummaryLoading(false);
         }
-    }, []);
+    }, [localTransactions]);
 
     async function loadRecurring() {
         setRecurringLoading(true); setRecurringError("");
@@ -145,7 +149,7 @@ export default function DashboardScreen() {
                         <Text style={styles.chartTitle}>Spending by category</Text>
                         <Text style={styles.chartCaption}>September expenses</Text>
                     </View>
-                    {spendingCategoriesData.map((category) => (
+                    {spendingCategoriesData.length === 0 ? <Text style={styles.emptyText}>No spending recorded this month.</Text> : spendingCategoriesData.map((category) => (
                         <View key={category.name} style={styles.categoryRow}>
                             <View style={styles.categoryLabelRow}>
                                 <View style={[styles.categoryDot, { backgroundColor: category.color }]} />
@@ -240,14 +244,19 @@ function formatMonthTitle(value: string) {
     return new Date(year, month - 1, 1).toLocaleString("en-US", { month: "long" });
 }
 
-function toCategoryData(value: FinancialSummary) {
-    const colors = ["#2563eb", "#14b8a6", "#f59e0b", "#8b5cf6", "#94a3b8"];
-    const total = value.total_expenses_minor || 1;
-    return value.by_category.map((category, index) => ({
-        name: category.category_name || "Uncategorized",
-        percentage: Math.round(((category.total_minor ?? category.total_expenses_minor ?? 0) / total) * 100),
-        color: colors[index % colors.length],
-    }));
+function toCategoryData(value: FinancialSummary, localTransactions: Transaction[] = []) {
+    const colors = [BrandColors.primary, "#14b8a6", BrandColors.accent, "#8b5cf6", "#94a3b8"];
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const totals = new Map<string, number>();
+    value.by_category.forEach((category) => {
+        const name = category.category_name || "Uncategorized";
+        totals.set(name, (totals.get(name) ?? 0) + (category.total_minor ?? category.total_expenses_minor ?? 0));
+    });
+    localTransactions.filter((transaction) => transaction.date.slice(0, 7) === currentMonth && (transaction.kind === 'expense' || transaction.kind === 'goal')).forEach((transaction) => {
+        totals.set(transaction.category, (totals.get(transaction.category) ?? 0) + transaction.amount);
+    });
+    const total = [...totals.values()].reduce((sum, amount) => sum + amount, 0) || value.total_expenses_minor || 1;
+    return [...totals.entries()].map(([name, amount], index) => ({ name, percentage: Math.round((amount / total) * 100), color: colors[index % colors.length] }));
 }
 
 const styles = StyleSheet.create({
@@ -257,11 +266,11 @@ const styles = StyleSheet.create({
     title: { color: "#0f172a", fontSize: 32, fontWeight: "bold" },
     subtitle: { color: "#64748b", marginTop: 4 },
     balanceCard: {
-        backgroundColor: "#2563eb",
+        backgroundColor: BrandColors.primary,
         borderRadius: 16,
         padding: 24,
         marginBottom: 20,
-        shadowColor: "#1d4ed8",
+        shadowColor: "#00479f",
         shadowOffset: { width: 0, height: 6 },
         shadowOpacity: 0.18,
         shadowRadius: 12,
@@ -278,7 +287,7 @@ const styles = StyleSheet.create({
     summaryAmount: { fontSize: 16, fontWeight: "700" },
     incomeText: { color: "#15803d" },
     expenseText: { color: "#dc2626" },
-    netText: { color: "#1d4ed8", fontSize: 18 },
+    netText: { color: BrandColors.primary, fontSize: 18 },
     divider: { backgroundColor: "#e2e8f0", height: 1, marginVertical: 2 },
     chartCard: { backgroundColor: "#ffffff", borderColor: "#e2e8f0", borderRadius: 16, borderWidth: 1, marginTop: 20, padding: 20 },
     chartHeader: { marginBottom: 18 },
@@ -295,7 +304,7 @@ const styles = StyleSheet.create({
     trendColumn: { alignItems: "center", flex: 1, height: "100%", justifyContent: "flex-end" },
     trendAmount: { color: "#64748b", fontSize: 11, marginBottom: 6 },
     trendBarTrack: { alignItems: "center", backgroundColor: "#eff6ff", borderRadius: 6, height: 112, justifyContent: "flex-end", overflow: "hidden", width: 24 },
-    trendBar: { backgroundColor: "#2563eb", borderRadius: 6, minHeight: 8, width: "100%" },
+    trendBar: { backgroundColor: BrandColors.accent, borderRadius: 6, minHeight: 8, width: "100%" },
     trendMonth: { color: "#64748b", fontSize: 12, marginTop: 8 },
     recurringCard: { backgroundColor: "#ffffff", borderColor: "#e2e8f0", borderRadius: 16, borderWidth: 1, marginTop: 20, padding: 20 },
     recurringRow: { alignItems: "center", borderBottomColor: "#f1f5f9", borderBottomWidth: 1, flexDirection: "row", paddingVertical: 12 },
@@ -304,11 +313,11 @@ const styles = StyleSheet.create({
     recurringMeta: { color: "#64748b", fontSize: 12, marginTop: 4 },
     recurringAmount: { fontSize: 15, fontWeight: "700" },
     emptyText: { color: "#64748b", paddingVertical: 12 },
-    linkText: { color: "#1d4ed8", fontWeight: "700", marginTop: 8 },
+    linkText: { color: BrandColors.accent, fontWeight: "700", marginTop: 8 },
     recurringActions: { flexDirection: "row", gap: 8, marginTop: 16 },
-    secondaryButton: { alignItems: "center", borderColor: "#2563eb", borderRadius: 8, borderWidth: 1, flex: 1, padding: 10 },
-    secondaryButtonText: { color: "#2563eb", fontWeight: "700" },
-    primarySmallButton: { alignItems: "center", backgroundColor: "#2563eb", borderRadius: 8, flex: 1, padding: 10 },
+    secondaryButton: { alignItems: "center", borderColor: BrandColors.accent, borderRadius: 8, borderWidth: 1, flex: 1, padding: 10 },
+    secondaryButtonText: { color: BrandColors.accent, fontWeight: "700" },
+    primarySmallButton: { alignItems: "center", backgroundColor: BrandColors.primary, borderRadius: 8, flex: 1, padding: 10 },
     primarySmallButtonText: { color: "#fff", fontSize: 12, fontWeight: "700", textAlign: "center" },
     message: { color: "#b91c1c", marginTop: 16 },
     logoutButton: { alignItems: "center", borderColor: "#b91c1c", borderRadius: 8, borderWidth: 1, marginTop: 32, padding: 14 },

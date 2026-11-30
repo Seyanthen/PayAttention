@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { getApiErrorMessage, login } from "@/services/api";
 // import { enableMockAuthentication } from "@/services/auth";
 import { required } from "@/services/validation";
+import { BrandColors } from '@/constants/theme';
 
 export default function LoginScreen() {
     const isMounted = useRef(true);
@@ -140,7 +141,7 @@ const styles = StyleSheet.create({
         marginTop: 16,
         borderRadius: 8,
         alignItems: "center",
-        backgroundColor: "#2563eb",
+        backgroundColor: BrandColors.primary,
     },
 
     buttonText: {

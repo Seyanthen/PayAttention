@@ -1,6 +1,6 @@
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 
-import { Colors } from '@/constants/theme';
+import { BrandColors, Colors } from '@/constants/theme';
 
 export default function AppTabs() {
   const colors = Colors.light;
@@ -9,7 +9,7 @@ export default function AppTabs() {
     <NativeTabs
       backgroundColor={colors.background}
       indicatorColor={colors.backgroundElement}
-      tintColor="#000000"
+      tintColor={BrandColors.primary}
       labelVisibilityMode="labeled"
       labelStyle={{ default: { color: '#000000' }, selected: { color: '#000000' } }}>
 

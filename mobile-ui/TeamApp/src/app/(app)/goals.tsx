@@ -13,7 +13,7 @@ import {
   Alert,
 } from 'react-native';
 
-import { Spacing } from '@/constants/theme';
+import { BrandColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, validatePositiveDollarAmount } from '@/services/validation';
 import { createPersistedGoal, deletePersistedGoal, getGoals, loadGoals, subscribeToGoals, type SavingsGoal } from '@/services/goal-store';
@@ -83,13 +83,13 @@ export default function GoalsScreen() {
           <View style={styles.summaryTrack}><View style={[styles.summaryFill, { width: `${Math.min(totals.percent, 100)}%` }]} /></View>
           <View style={styles.summaryFooter}><Text style={styles.summaryCaption}>of {formatCurrency(totals.target)} total target</Text><Text style={styles.summaryCaption}>{goals.length} goals</Text></View>
         </View>
-        <View style={styles.sectionHeader}><View><Text style={[styles.sectionTitle, { color: theme.text }]}>Your goals</Text><Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>Small deposits add up</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Add savings goal" onPress={openModal} style={styles.addButton}><Text style={styles.addButtonText}>+ Add goal</Text></Pressable></View>
+        <View style={styles.sectionHeader}><View><Text style={[styles.sectionTitle, { color: theme.text }]}>Your goals</Text><Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>Small deposits add up</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Add savings goal" onPress={openModal} style={[styles.addButton, { backgroundColor: BrandColors.primary }]}><Text style={styles.addButtonText}>+ Add goal</Text></Pressable></View>
         <View style={styles.goalList}>
           {goals.map((goal) => {
             const percent = Math.round((goal.saved / goal.target) * 100);
             return <View key={goal.id} style={[styles.goalCard, { backgroundColor: theme.backgroundElement }]}>
               <View style={styles.goalTopRow}><View style={styles.goalNameRow}><View style={[styles.iconBubble, { backgroundColor: `${goal.color}22` }]}><Text style={[styles.goalIcon, { color: goal.color }]}>{goal.icon}</Text></View><View><Text style={[styles.goalName, { color: theme.text }]}>{goal.name}</Text><Text style={[styles.goalDeadline, { color: theme.textSecondary }]}>Target {goal.deadline}</Text></View></View><View style={styles.goalAmount}><Text style={[styles.savedAmount, { color: theme.text }]}>{formatCurrency(goal.saved)}</Text><Text style={[styles.targetAmount, { color: theme.textSecondary }]}>of {formatCurrency(goal.target)}</Text></View></View>
-              <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(percent, 100)}%`, backgroundColor: goal.color }]} /></View>
+              <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(percent, 100)}%`, backgroundColor: goal.saved >= goal.target ? '#16A34A' : goal.color }]} /></View>
               <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${goal.name}`} onPress={() => confirmDeleteGoal(goal)} style={styles.deleteButton}><Text style={styles.deleteButtonText}>Delete goal</Text></Pressable>
               <Text style={[styles.progressCaption, { color: theme.textSecondary }]}>{percent}% complete · {formatCurrency(Math.max(goal.target - goal.saved, 0))} to go</Text>
             </View>;
@@ -106,7 +106,7 @@ export default function GoalsScreen() {
             <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Target date <Text style={styles.optionalText}>(optional)</Text></Text>
             <TextInput style={[styles.input, { color: theme.text, borderColor: theme.backgroundSelected }]} placeholder="e.g. Dec 2026" placeholderTextColor={theme.textSecondary} value={deadline} onChangeText={setDeadline} />
             {error ? <Text style={styles.formError}>{error}</Text> : null}
-            <Pressable accessibilityRole="button" onPress={createGoal} style={styles.saveButton}><Text style={styles.saveButtonText}>Create goal</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={createGoal} style={[styles.saveButton, { backgroundColor: BrandColors.accent }]}><Text style={styles.saveButtonText}>Create goal</Text></Pressable>
           </View>
         </KeyboardAvoidingView>
       </Modal>

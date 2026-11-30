@@ -20,6 +20,7 @@ import {
     updateRecurringTransaction,
 } from "@/services/api";
 import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, validatePositiveDollarAmount } from "@/services/validation";
+import { BrandColors } from '@/constants/theme';
 
 type ModalMode = "list" | "create";
 
@@ -210,8 +211,8 @@ export default function RecurringTransactionsModal({
                                         <Text style={[styles.amount, row.transaction_type === "income" ? styles.income : styles.expense]}>{row.transaction_type === "income" ? "+" : "-"}{money(row.amount_minor)}</Text>
                                     </Pressable>
                                     <View style={styles.actions}>
-                                        <Pressable onPress={() => void toggleActive(row)} disabled={saving}><Text style={styles.action}>{row.is_active ? "Deactivate" : "Reactivate"}</Text></Pressable>
-                                        <Pressable onPress={() => openEdit(row)} disabled={saving}><Text style={styles.action}>Edit</Text></Pressable>
+                                        <Pressable onPress={() => void toggleActive(row)} disabled={saving}><Text style={styles.deactivateAction}>{row.is_active ? "Deactivate" : "Reactivate"}</Text></Pressable>
+                                        <Pressable onPress={() => openEdit(row)} disabled={saving}><Text style={styles.editAction}>Edit</Text></Pressable>
                                         <Pressable onPress={() => void remove(row)} disabled={saving}><Text style={styles.delete}>Delete</Text></Pressable>
                                     </View>
                                 </View>
@@ -247,14 +248,14 @@ const styles = StyleSheet.create({
     headerCopy: { flex: 1, paddingRight: 16 },
     title: { color: "#0f172a", fontSize: 23, fontWeight: "700" },
     subtitle: { color: "#64748b", marginTop: 4 },
-    close: { color: "#2563eb", fontWeight: "700", paddingVertical: 4 },
+    close: { color: BrandColors.primary, fontWeight: "700", paddingVertical: 4 },
     list: { flexGrow: 0 },
     listContent: { paddingBottom: 12 },
     state: { alignItems: "center", gap: 10, padding: 24 },
     empty: { color: "#64748b", padding: 24, textAlign: "center" },
     error: { backgroundColor: "#fee2e2", borderRadius: 10, padding: 14 },
     errorText: { color: "#991b1b" },
-    retry: { color: "#1d4ed8", fontWeight: "700", marginTop: 8 },
+    retry: { color: BrandColors.accent, fontWeight: "700", marginTop: 8 },
     card: { backgroundColor: "#fff", borderColor: "#e2e8f0", borderRadius: 14, borderWidth: 1, marginBottom: 12, padding: 16 },
     inactiveCard: { opacity: 0.72 },
     row: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
@@ -267,19 +268,21 @@ const styles = StyleSheet.create({
     income: { color: "#15803d" },
     expense: { color: "#dc2626" },
     actions: { borderTopColor: "#e2e8f0", borderTopWidth: 1, flexDirection: "row", gap: 20, marginTop: 12, paddingTop: 10 },
-    action: { color: "#2563eb", fontWeight: "600" },
+    action: { color: BrandColors.primary, fontWeight: "600" },
+    editAction: { color: BrandColors.primary, fontWeight: "600" },
+    deactivateAction: { color: BrandColors.accent, fontWeight: "600" },
     delete: { color: "#b91c1c", fontWeight: "600" },
-    addButton: { alignItems: "center", backgroundColor: "#2563eb", borderRadius: 8, marginTop: 4, padding: 13 },
+    addButton: { alignItems: "center", backgroundColor: BrandColors.primary, borderRadius: 8, marginTop: 4, padding: 13 },
     addButtonText: { color: "#fff", fontWeight: "700" },
     form: { gap: 12, paddingBottom: 12 },
     label: { color: "#475569", fontSize: 13, fontWeight: "600", marginTop: 4 },
     input: { borderColor: "#cbd5e1", borderRadius: 8, borderWidth: 1, padding: 12 },
     options: { flexDirection: "row", gap: 8 },
     option: { borderColor: "#cbd5e1", borderRadius: 8, borderWidth: 1, padding: 10 },
-    selected: { backgroundColor: "#dbeafe", borderColor: "#2563eb" },
+    selected: { backgroundColor: "#FFF3E0", borderColor: BrandColors.accent },
     formActions: { flexDirection: "row", gap: 10, marginTop: 6 },
     cancelButton: { alignItems: "center", borderColor: "#cbd5e1", borderRadius: 8, borderWidth: 1, flex: 1, padding: 14 },
     cancelText: { color: "#475569", fontWeight: "700" },
-    saveButton: { alignItems: "center", backgroundColor: "#2563eb", borderRadius: 8, flex: 1, padding: 14 },
+    saveButton: { alignItems: "center", backgroundColor: BrandColors.primary, borderRadius: 8, flex: 1, padding: 14 },
     saveText: { color: "#fff", fontWeight: "700" },
 });

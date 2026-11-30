@@ -17,6 +17,7 @@ import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, required, val
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
 import { ApiAccount, createAccount, deleteAccount as deleteAccountRequest, getAccounts, getApiErrorMessage, updateAccount } from '@/services/api';
 import { addAccount, getAccounts as getSharedAccounts, hasPersistedAccounts, removeAccount, replaceAccount, replaceAccounts, subscribeToAccounts, type SharedAccount } from '@/services/account-store';
+import { BrandColors } from '@/constants/theme';
 
 type ModalMode = 'details' | 'edit' | 'add';
 
@@ -322,7 +323,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 },
   title: { fontSize: 32, fontWeight: 'bold', color: '#0f172a' },
   subtitle: { marginTop: 4, color: '#64748b' },
-  addButton: { backgroundColor: '#2563eb', paddingHorizontal: 16, paddingVertical: 11, borderRadius: 8 },
+  addButton: { backgroundColor: BrandColors.primary, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 8 },
   addButtonText: { color: '#fff', fontWeight: 'bold' },
   accountCard: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: '#e2e8f0' },
   pressed: { opacity: 0.7 },
@@ -333,7 +334,7 @@ const styles = StyleSheet.create({
   balance: { color: '#15803d', fontSize: 16, fontWeight: 'bold' },
   negativeBalance: { color: '#dc2626' },
   editButton: { paddingHorizontal: 10, paddingVertical: 5 },
-  editButtonText: { color: '#2563eb', fontWeight: '600' },
+  editButtonText: { color: BrandColors.primary, fontWeight: '600' },
   hint: { textAlign: 'center', color: '#64748b', marginTop: 16 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 23, 42, 0.45)' },
   keyboardContainer: { width: '100%' },
@@ -342,7 +343,7 @@ const styles = StyleSheet.create({
   modalHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   modalTitle: { fontSize: 24, fontWeight: 'bold', color: '#0f172a' },
   doneText: { color: '#15803d', fontWeight: '700' },
-  closeText: { color: '#2563eb', fontWeight: '600' },
+  closeText: { color: BrandColors.primary, fontWeight: '600' },
   detailLabel: { color: '#64748b', marginTop: 12, marginBottom: 4 },
   detailValue: { color: '#0f172a', fontSize: 17 },
   detailBalance: { color: '#15803d', fontSize: 28, fontWeight: 'bold', marginBottom: 24 },
@@ -354,10 +355,10 @@ const styles = StyleSheet.create({
   negativeSignButtonText: { color: '#b91c1c' },
   typeOptions: { flexDirection: 'row', gap: 8 },
   typeButton: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 12 },
-  selectedTypeButton: { backgroundColor: '#dbeafe', borderColor: '#2563eb' },
+  selectedTypeButton: { backgroundColor: '#E8F1FF', borderColor: BrandColors.primary },
   typeButtonText: { color: '#475569' },
-  selectedTypeButtonText: { color: '#1d4ed8', fontWeight: '600' },
-  primaryButton: { backgroundColor: '#2563eb', borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 24 },
+  selectedTypeButtonText: { color: BrandColors.primary, fontWeight: '600' },
+  primaryButton: { backgroundColor: BrandColors.primary, borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 24 },
   primaryButtonText: { color: '#fff', fontWeight: 'bold' },
   deleteButton: { borderWidth: 1, borderColor: '#dc2626', borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 12 },
   deleteButtonText: { color: '#dc2626', fontWeight: 'bold' },
