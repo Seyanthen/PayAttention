@@ -1,3 +1,4 @@
+from datetime import timedelta
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 import re
@@ -114,9 +115,10 @@ class BalanceAdjustmentSerializer(serializers.Serializer):
 
 
 class BudgetSerializer(serializers.ModelSerializer):
+    is_continuing = serializers.SerializerMethodField()
     class Meta:
         model = Budget
-        fields = ["id", "category", "name", "amount_minor", "period_start", "period_end", "currency", "created_at", "updated_at"]
+        fields = ["id", "category", "name", "amount_minor", "period_start", "period_end", "currency", "is_continuing", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate(self, attrs):
@@ -137,6 +139,10 @@ class BudgetSerializer(serializers.ModelSerializer):
 
     def validate_currency(self, value):
         return _normalize_currency(value)
+
+    def get_is_continuing(self, budget):
+        next_month = (budget.period_start.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return budget.period_end >= next_month
 
 
 class GoalContributionSerializer(serializers.ModelSerializer):

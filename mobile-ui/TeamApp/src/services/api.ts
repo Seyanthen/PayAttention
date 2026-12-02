@@ -332,7 +332,7 @@ export async function deleteTransaction(id: number): Promise<void> {
   await authenticatedFetch(`/transactions/${id}/`, { method: 'DELETE' });
 }
 
-export type ApiBudget = { id: number; category: number; name: string; amount_minor: number; period_start: string; period_end: string; currency: string; spent_minor?: number; remaining_minor?: number };
+export type ApiBudget = { id: number; category: number; name: string; amount_minor: number; period_start: string; period_end: string; currency: string; is_continuing: boolean; spent_minor?: number; remaining_minor?: number };
 
 export async function getBudgetsForMonth(month: string): Promise<ApiBudget[]> {
   const response = await authenticatedGet(`/budgets/${month}/`);
@@ -360,6 +360,10 @@ export async function updateBudgetRequest(id: number, payload: Partial<Pick<ApiB
 
 export async function deleteBudgetRequest(id: number): Promise<void> {
   await authenticatedFetch(`/budgets/${id}/`, { method: 'DELETE' });
+}
+
+export async function deleteBudgetFromDate(id: number, fromDate: string): Promise<void> {
+  await authenticatedFetch(`/budgets/${id}/delete-future/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from_date: fromDate }) });
 }
 
 export type FinancialSummary = {

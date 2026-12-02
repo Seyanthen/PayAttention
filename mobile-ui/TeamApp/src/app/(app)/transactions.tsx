@@ -15,12 +15,12 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { authenticatedGet, createTransaction, deleteTransaction, getApiErrorMessage } from '@/services/api';
+import { authenticatedGet, createCategory, createTransaction, deleteTransaction, getApiErrorMessage } from '@/services/api';
 import { parseDollarAmountToMinorUnits, validateTransaction, validateTransactionFilters, type ValidationErrors } from '@/services/validation';
 import { addGoalContribution, getGoals, removeGoalContribution, subscribeToGoals } from '@/services/goal-store';
 import type { Transaction, TransactionKind } from '@/services/transaction-types';
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
-import { addBudgetSpent, getBudgets, getCurrentBudgetMonth, subscribeToBudgets } from '@/services/budget-store';
+import { addBudgetSpent, getBudgets, getCurrentBudgetMonth, loadBudgets, subscribeToBudgets } from '@/services/budget-store';
 import { adjustAccountBalance, getAccounts as getSharedAccounts, subscribeToAccounts } from '@/services/account-store';
 import { BrandColors } from '@/constants/theme';
 
@@ -242,11 +242,16 @@ export default function TransactionsScreen() {
     if (kind !== 'goal') {
       const accountRow = accounts.find((item) => item.name === account);
       const transferRow = accounts.find((item) => item.name === transferAccount);
-      const categoryRow = categories.find((item) => item.name === category && item.id > 0);
+      let categoryRow = categories.find((item) => item.name.toLowerCase() === category.trim().toLowerCase() && item.id > 0);
       try {
+        if (!categoryRow && category !== 'Other') {
+          categoryRow = await createCategory({ name: category.trim(), category_type: kind === 'income' ? 'income' : 'expense' });
+          setCategories((current) => [...current, categoryRow as Lookup]);
+        }
         const saved = await createTransaction({ account: accountRow?.id ?? 0, category: categoryRow?.id ?? null, transaction_type: kind === 'adjustment' ? 'adjustment' : kind, adjustment_direction: kind === 'adjustment' ? 'increase' : null, amount_minor: amountMinor, occurred_on: date.trim(), merchant: merchant.trim(), note: notes.trim(), transfer_account: kind === 'transfer' ? (transferRow?.id ?? null) : null });
-        const newTransaction = transactionFromApi(saved, accounts, categories);
+        const newTransaction = transactionFromApi(saved, accounts, categoryRow ? [...categories.filter((item) => item.id !== categoryRow?.id), categoryRow] : categories);
         setTransactions((current) => sortTransactions([newTransaction, ...current]));
+        if (kind === 'expense') void loadBudgets();
       } catch (error) {
         setFieldErrors({ merchant: getApiErrorMessage(error, 'Unable to save the transaction.') });
         return;

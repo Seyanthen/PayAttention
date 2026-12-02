@@ -1,5 +1,5 @@
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 import re
 import csv
 from django.http import HttpResponse, JsonResponse
@@ -171,6 +171,28 @@ class BudgetViewSet(OwnedModelViewSet):
         data["remaining_minor"] = budget.amount_minor - data["spent_minor"]
         return Response(data)
 
+    @action(detail=True, methods=["post"], url_path="delete-future")
+    def delete_future(self, request, pk=None):
+        budget = self.get_object()
+        try:
+            from_date = date.fromisoformat(request.data["from_date"])
+        except (KeyError, TypeError, ValueError):
+            return Response({"detail": "from_date must use YYYY-MM-DD format."}, status=status.HTTP_400_BAD_REQUEST)
+        if from_date < budget.period_start:
+            from_date = budget.period_start
+        matches = Budget.objects.filter(
+            owner=request.user,
+            category=budget.category,
+            name=budget.name,
+        )
+        for item in matches:
+            if item.period_start >= from_date:
+                item.delete()
+            elif item.period_end >= from_date:
+                item.period_end = from_date - timedelta(days=1)
+                item.save(update_fields=["period_end", "updated_at"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class RecurringTransactionViewSet(OwnedModelViewSet):
     queryset = RecurringTransaction.objects.all()
@@ -291,12 +313,49 @@ def current_budgets(request):
 @api_view(["GET"])
 def budget_window(request):
     current = timezone.localdate().replace(day=1)
+    first_month_index = current.month - 1 - 12
+    first_month = date(current.year + first_month_index // 12, first_month_index % 12 + 1, 1)
+    last_month_index = current.month - 1 + 12
+    last_month = date(current.year + last_month_index // 12, last_month_index % 12 + 1, 1)
+    _, window_end = _month_bounds(last_month)
+    budgets = list(Budget.objects.filter(
+        owner=request.user,
+        period_start__lte=window_end,
+        period_end__gte=first_month,
+    ).select_related("category"))
+    expenses = list(Transaction.objects.filter(
+        owner=request.user,
+        transaction_type=Transaction.TransactionType.EXPENSE,
+        occurred_on__gte=first_month,
+        occurred_on__lte=window_end,
+    ).values("category_id", "occurred_on", "amount_minor"))
     months = []
     for offset in range(-12, 13):
         month_index = current.month - 1 + offset
         month = date(current.year + month_index // 12, month_index % 12 + 1, 1)
         period_start, period_end = _month_bounds(month)
-        months.append(_budget_period_response(request.user, period_start, period_end))
+        serialized = []
+        for budget in budgets:
+            if budget.period_start > period_end or budget.period_end < period_start:
+                continue
+            spent = sum(
+                row["amount_minor"]
+                for row in expenses
+                if row["category_id"] == budget.category_id
+                and max(budget.period_start, period_start) <= row["occurred_on"] <= min(budget.period_end, period_end)
+            )
+            data = BudgetSerializer(budget).data
+            data["spent_minor"] = spent
+            data["remaining_minor"] = budget.amount_minor - spent
+            serialized.append(data)
+        months.append({
+            "period_start": period_start,
+            "period_end": period_end,
+            "budgets": serialized,
+            "total_budget_minor": sum(item["amount_minor"] for item in serialized),
+            "total_spent_minor": sum(item["spent_minor"] for item in serialized),
+            "total_remaining_minor": sum(item["remaining_minor"] for item in serialized),
+        })
     return Response({"months": months})
 
 
