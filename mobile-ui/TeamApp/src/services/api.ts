@@ -344,6 +344,84 @@ export async function createTransaction(payload: CreateTransactionPayload): Prom
   return response.json() as Promise<ApiTransaction>;
 }
 
+export async function deleteTransaction(id: number): Promise<void> {
+  await authenticatedFetch(`/transactions/${id}/`, { method: 'DELETE' });
+}
+
+export type ApiCategory = {
+  id: number;
+  name: string;
+  category_type: 'income' | 'expense';
+  is_archived: boolean;
+};
+
+export async function getCategories(): Promise<ApiCategory[]> {
+  const response = await authenticatedGet('/categories/');
+  const rows: unknown = await response.json();
+  if (!Array.isArray(rows)) throw new ApiError('The service returned an invalid response. Please try again.', 'invalid_response', { retryable: false });
+  return rows as ApiCategory[];
+}
+
+export async function createCategory(payload: Pick<ApiCategory, 'name' | 'category_type'>): Promise<ApiCategory> {
+  const response = await authenticatedFetch('/categories/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return response.json() as Promise<ApiCategory>;
+}
+
+export type ApiBudget = {
+  id: number;
+  category: number;
+  name: string;
+  amount_minor: number;
+  period_start: string;
+  period_end: string;
+  currency: string;
+  is_continuing: boolean;
+  spent_minor?: number;
+  remaining_minor?: number;
+};
+
+export async function getBudgetWindow(): Promise<{ month: string; budgets: ApiBudget[] }[]> {
+  const response = await authenticatedGet('/budgets/window/');
+  const result: unknown = await response.json();
+  if (typeof result !== 'object' || result === null || !Array.isArray((result as { months?: unknown }).months)) {
+    throw new ApiError('The service returned an invalid response. Please try again.', 'invalid_response', { retryable: false });
+  }
+  return (result as { months: { period_start: string; budgets: ApiBudget[] }[] }).months.map((item) => ({
+    month: item.period_start.slice(0, 7),
+    budgets: item.budgets,
+  }));
+}
+
+export async function createBudget(payload: Pick<ApiBudget, 'category' | 'name' | 'amount_minor' | 'period_start' | 'period_end'>): Promise<ApiBudget> {
+  const response = await authenticatedFetch('/budgets/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, currency: 'USD' }),
+  });
+  return response.json() as Promise<ApiBudget>;
+}
+
+export async function updateBudgetRequest(id: number, payload: Partial<Pick<ApiBudget, 'category' | 'name' | 'amount_minor' | 'period_start' | 'period_end'>>): Promise<ApiBudget> {
+  const response = await authenticatedFetch(`/budgets/${id}/`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return response.json() as Promise<ApiBudget>;
+}
+
+export async function deleteBudgetFromDate(id: number, fromDate: string): Promise<void> {
+  await authenticatedFetch(`/budgets/${id}/delete-future/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from_date: fromDate }),
+  });
+}
+
 export type FinancialSummary = {
   period_start: string;
   period_end: string;

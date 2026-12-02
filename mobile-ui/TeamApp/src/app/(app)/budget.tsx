@@ -59,20 +59,20 @@ export default function BudgetScreen() {
       setError(!trimmedName ? 'Enter a budget name.' : validatePositiveDollarAmount(limit, 'Monthly limit') ?? 'Enter a valid monthly limit.');
       return;
     }
+    const budgetInput = { id: `${trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`, name: trimmedName, spent: 0, limit: limitAmount, color: ['#4D9DE0', '#E07A5F', '#9B8AFB', '#55A878', '#D49A4A'][categories.length % 5], recurring };
+    const currentEditingId = editingId;
+    closeModal();
     setIsSaving(true);
-    try {
-      if (editingId) {
-        await updateBudget(month, editingId, { name: trimmedName, limit: limitAmount, recurring });
-      } else {
-        const colors = ['#4D9DE0', '#E07A5F', '#9B8AFB', '#55A878', '#D49A4A'];
-        await addBudget(month, { id: `${trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`, name: trimmedName, spent: 0, limit: limitAmount, color: colors[categories.length % colors.length], recurring });
+    void (async () => {
+      try {
+        if (currentEditingId) await updateBudget(month, currentEditingId, { name: trimmedName, limit: limitAmount, recurring });
+        else await addBudget(month, budgetInput);
+      } catch (saveError) {
+        Alert.alert('Unable to save budget', getApiErrorMessage(saveError, 'The budget could not be saved.'));
+      } finally {
+        setIsSaving(false);
       }
-      closeModal();
-    } catch (saveError) {
-      setError(getApiErrorMessage(saveError, 'Unable to save budget.'));
-    } finally {
-      setIsSaving(false);
-    }
+    })();
   };
 
   const confirmDelete = (category: BudgetCategory) => Alert.alert('Delete budget?', `Remove “${category.name}” from ${month}?`, [
