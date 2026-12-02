@@ -71,6 +71,7 @@ export default function TransactionsScreen() {
   const [notes, setNotes] = useState('');
   const [transferAccount, setTransferAccount] = useState('');
   const [fieldErrors, setFieldErrors] = useState<ValidationErrors>({});
+  const [isSavingTransaction, setIsSavingTransaction] = useState(false);
 
   useEffect(() => () => {
     isMounted.current = false;
@@ -208,7 +209,11 @@ export default function TransactionsScreen() {
   };
 
   const saveTransaction = async () => {
-    const nextErrors = validateTransaction({
+    if (isSavingTransaction) return;
+    setIsSavingTransaction(true);
+
+    try {
+      const nextErrors = validateTransaction({
       merchant,
       amountDollars: amount,
       date,
@@ -216,80 +221,83 @@ export default function TransactionsScreen() {
       categoryType: kind === 'income' ? 'income' : kind === 'expense' ? 'expense' : undefined,
       account,
       transferAccount,
-    });
-    if (Object.keys(nextErrors).length > 0) {
-      setFieldErrors(nextErrors);
-      return;
-    }
-    const amountMinor = parseDollarAmountToMinorUnits(amount);
-    if (amountMinor === undefined) return;
-    let contributionId: number | undefined;
-    if (kind === 'goal') {
-      const goal = goals.find((item) => item.id === category);
-      if (!goal) {
-        setFieldErrors({ category: 'Select a savings goal.' });
+      });
+      if (Object.keys(nextErrors).length > 0) {
+        setFieldErrors(nextErrors);
         return;
       }
-      try {
-        contributionId = await addGoalContribution(goal.id, amountMinor);
-      } catch (error) {
-        setFieldErrors({ category: getApiErrorMessage(error, 'Unable to save the goal contribution.') });
-        return;
-      }
-    }
-    const newTransaction: Transaction = { id: Date.now(), merchant: merchant.trim(), amount: amountMinor, category: kind === 'goal' ? goals.find((item) => item.id === category)?.name ?? category : category, categoryId: kind === 'goal' ? category : undefined, contributionId, account, date: date.trim(), timestamp: new Date().toISOString(), notes: notes.trim(), kind };
-    newTransaction.transferAccount = kind === 'transfer' ? transferAccount : undefined;
-
-    try {
-      if (!isMockAuthenticated() && (kind === 'expense' || kind === 'income' || kind === 'transfer')) {
-        const accountRow = accounts.find((item) => item.name === account);
-        const transferAccountRow = transferAccount ? accounts.find((item) => item.name === transferAccount) : undefined;
-        if (!accountRow || (kind === 'transfer' && !transferAccountRow)) {
-          setFieldErrors({ account: 'Select a valid account.' });
+      const amountMinor = parseDollarAmountToMinorUnits(amount);
+      if (amountMinor === undefined) return;
+      let contributionId: number | undefined;
+      if (kind === 'goal') {
+        const goal = goals.find((item) => item.id === category);
+        if (!goal) {
+          setFieldErrors({ category: 'Select a savings goal.' });
           return;
         }
-        const categoryRow = kind === 'expense' || kind === 'income'
-          ? categories.find((item) => item.name === category && item.category_type === kind)
-          : undefined;
-        const saved = await createTransaction({
-          account: accountRow.id,
-          category: categoryRow?.id ?? null,
-          transaction_type: kind,
-          amount_minor: amountMinor,
-          occurred_on: date.trim(),
-          merchant: merchant.trim(),
-          note: notes.trim(),
-          transfer_account: transferAccountRow?.id ?? null,
-        });
-        const persisted = transactionFromApi(saved, accounts, categories);
-        if (kind === 'expense' && category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), category, amountMinor);
-        setTransactions((current) => sortTransactions([persisted, ...current]));
         try {
-          const refreshedAccounts = await getApiAccounts();
-          replaceAccounts(refreshedAccounts.filter((row) => !row.is_archived).map(sharedAccountFromApi));
-        } catch {
-          // The transaction is already persisted; the next account refresh will reconcile balances.
+          contributionId = await addGoalContribution(goal.id, amountMinor);
+        } catch (error) {
+          setFieldErrors({ category: getApiErrorMessage(error, 'Unable to save the goal contribution.') });
+          return;
         }
-        closeModal();
+      }
+      const newTransaction: Transaction = { id: Date.now(), merchant: merchant.trim(), amount: amountMinor, category: kind === 'goal' ? goals.find((item) => item.id === category)?.name ?? category : category, categoryId: kind === 'goal' ? category : undefined, contributionId, account, date: date.trim(), timestamp: new Date().toISOString(), notes: notes.trim(), kind };
+      newTransaction.transferAccount = kind === 'transfer' ? transferAccount : undefined;
+
+      try {
+        if (!isMockAuthenticated() && (kind === 'expense' || kind === 'income' || kind === 'transfer')) {
+          const accountRow = accounts.find((item) => item.name === account);
+          const transferAccountRow = transferAccount ? accounts.find((item) => item.name === transferAccount) : undefined;
+          if (!accountRow || (kind === 'transfer' && !transferAccountRow)) {
+            setFieldErrors({ account: 'Select a valid account.' });
+            return;
+          }
+          const categoryRow = kind === 'expense' || kind === 'income'
+            ? categories.find((item) => item.name === category && item.category_type === kind)
+            : undefined;
+          const saved = await createTransaction({
+            account: accountRow.id,
+            category: categoryRow?.id ?? null,
+            transaction_type: kind,
+            amount_minor: amountMinor,
+            occurred_on: date.trim(),
+            merchant: merchant.trim(),
+            note: notes.trim(),
+            transfer_account: transferAccountRow?.id ?? null,
+          });
+          const persisted = transactionFromApi(saved, accounts, categories);
+          if (kind === 'expense' && category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), category, amountMinor);
+          setTransactions((current) => sortTransactions([persisted, ...current]));
+          try {
+            const refreshedAccounts = await getApiAccounts();
+            replaceAccounts(refreshedAccounts.filter((row) => !row.is_archived).map(sharedAccountFromApi));
+          } catch {
+            // The transaction is already persisted; the next account refresh will reconcile balances.
+          }
+          closeModal();
+          return;
+        }
+
+        if (!isMockAuthenticated()) {
+          // Goal contributions have their own backend resource; they are not
+          // transaction records and must not be persisted in local storage.
+          closeModal();
+          return;
+        }
+
+        addLocalTransaction(newTransaction);
+        if (kind === 'expense' && category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), category, amountMinor);
+        applyAccountBalanceChanges(newTransaction, 1);
+        setTransactions((current) => sortTransactions([newTransaction, ...current]));
+      } catch (error) {
+        setFieldErrors({ account: getApiErrorMessage(error, 'Unable to save the transaction.') });
         return;
       }
-
-      if (!isMockAuthenticated()) {
-        // Goal contributions have their own backend resource; they are not
-        // transaction records and must not be persisted in local storage.
-        closeModal();
-        return;
-      }
-
-      addLocalTransaction(newTransaction);
-      if (kind === 'expense' && category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), category, amountMinor);
-      applyAccountBalanceChanges(newTransaction, 1);
-      setTransactions((current) => sortTransactions([newTransaction, ...current]));
-    } catch (error) {
-      setFieldErrors({ account: getApiErrorMessage(error, 'Unable to save the transaction.') });
-      return;
+      closeModal();
+    } finally {
+      setIsSavingTransaction(false);
     }
-    closeModal();
   };
 
   const deleteSelectedTransaction = () => {
@@ -470,7 +478,7 @@ export default function TransactionsScreen() {
                   <Text style={styles.inputLabel}>Account</Text>
                   <View style={styles.optionRow}>{accountOptions.map((option) => <Pressable key={option} style={[styles.accountButton, account === option && styles.selectedOption]} onPress={() => setAccount(option)}><Text style={[styles.optionText, account === option && styles.selectedOptionText]}>{option.replace(' Account', '')}</Text></Pressable>)}</View>
                   <Text style={styles.inputLabel}>Notes (optional)</Text><TextInput style={[styles.input, styles.notesInput]} value={notes} onChangeText={setNotes} placeholder="Add a note" multiline />
-                  <Pressable style={styles.primaryButton} onPress={saveTransaction}><Text style={styles.primaryButtonText}>Add Transaction</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ disabled: isSavingTransaction, busy: isSavingTransaction }} style={[styles.primaryButton, isSavingTransaction && styles.buttonDisabled]} onPress={() => void saveTransaction()} disabled={isSavingTransaction}><Text style={styles.primaryButtonText}>{isSavingTransaction ? 'Saving…' : 'Add Transaction'}</Text></Pressable>
                 </ScrollView>
               )}
             </View>
