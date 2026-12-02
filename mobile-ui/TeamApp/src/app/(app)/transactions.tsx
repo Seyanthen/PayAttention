@@ -15,10 +15,9 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { authenticatedFetch, authenticatedGet, getApiErrorMessage } from '@/services/api';
+import { authenticatedGet, createTransaction, deleteTransaction, getApiErrorMessage } from '@/services/api';
 import { parseDollarAmountToMinorUnits, validateTransaction, validateTransactionFilters, type ValidationErrors } from '@/services/validation';
 import { addGoalContribution, getGoals, removeGoalContribution, subscribeToGoals } from '@/services/goal-store';
-import { addLocalTransaction, getLocalTransactions, removeLocalTransaction } from '@/services/transaction-store';
 import type { Transaction, TransactionKind } from '@/services/transaction-types';
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
 import { addBudgetSpent, getBudgets, getCurrentBudgetMonth, subscribeToBudgets } from '@/services/budget-store';
@@ -60,6 +59,7 @@ export default function TransactionsScreen() {
   const sharedAccounts = useSyncExternalStore(subscribeToAccounts, getSharedAccounts, getSharedAccounts);
   const [transactions, setTransactions] = useState(initialTransactions);
   const [accounts, setAccounts] = useState<Lookup[]>([]);
+  const [categories, setCategories] = useState<Lookup[]>([]);
   const [filters, setFilters] = useState<TransactionFilters>({ search: '', account: '', category: '', transactionType: '', startDate: '', endDate: '', minAmountDollars: '', maxAmountDollars: '' });
   const [filterErrors, setFilterErrors] = useState<ValidationErrors>({});
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -139,13 +139,11 @@ export default function TransactionsScreen() {
       const typedAccounts = accountRows as Lookup[];
       const typedCategories = categoryRows as Lookup[];
       setAccounts(typedAccounts);
+      setCategories(typedCategories);
       const serverTransactions = (transactionRows as ApiTransaction[]).map((row) => transactionFromApi(row, typedAccounts, typedCategories));
       setTransactions((current) => {
-        const matchingLocalTransactions = getLocalTransactions().filter((transaction) => matchesFilters(transaction, nextFilters));
-        const merged = sortTransactions([...serverTransactions, ...matchingLocalTransactions]);
-        if (nextFilters.transactionType === 'goal' || (nextFilters.category && !/^\d+$/.test(nextFilters.category))) return merged.filter((transaction) => matchesFilters(transaction, nextFilters));
-        if (nextFilters.transactionType) return sortTransactions(serverTransactions);
-        return merged;
+        if (nextFilters.transactionType === 'goal' || (nextFilters.category && !/^\d+$/.test(nextFilters.category))) return serverTransactions.filter((transaction) => matchesFilters(transaction, nextFilters));
+        return sortTransactions(serverTransactions);
       });
     } catch (error) {
       if (isMounted.current) setLoadError(getApiErrorMessage(error, 'Unable to load transactions. Please try again.'));
@@ -241,12 +239,19 @@ export default function TransactionsScreen() {
         return;
       }
     }
-    if (kind === 'expense' && category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), category, amountMinor);
-    const newTransaction: Transaction = { id: Date.now(), merchant: merchant.trim(), amount: amountMinor, category: kind === 'goal' ? goals.find((item) => item.id === category)?.name ?? category : category, categoryId: kind === 'goal' ? category : undefined, contributionId, account, date: date.trim(), timestamp: new Date().toISOString(), notes: notes.trim(), kind };
-    newTransaction.transferAccount = kind === 'transfer' ? transferAccount : undefined;
-    addLocalTransaction(newTransaction);
-    applyAccountBalanceChanges(newTransaction, 1);
-    setTransactions((current) => sortTransactions([newTransaction, ...current]));
+    if (kind !== 'goal') {
+      const accountRow = accounts.find((item) => item.name === account);
+      const transferRow = accounts.find((item) => item.name === transferAccount);
+      const categoryRow = categories.find((item) => item.name === category && item.id > 0);
+      try {
+        const saved = await createTransaction({ account: accountRow?.id ?? 0, category: categoryRow?.id ?? null, transaction_type: kind === 'adjustment' ? 'adjustment' : kind, adjustment_direction: kind === 'adjustment' ? 'increase' : null, amount_minor: amountMinor, occurred_on: date.trim(), merchant: merchant.trim(), note: notes.trim(), transfer_account: kind === 'transfer' ? (transferRow?.id ?? null) : null });
+        const newTransaction = transactionFromApi(saved, accounts, categories);
+        setTransactions((current) => sortTransactions([newTransaction, ...current]));
+      } catch (error) {
+        setFieldErrors({ merchant: getApiErrorMessage(error, 'Unable to save the transaction.') });
+        return;
+      }
+    }
     closeModal();
   };
 
@@ -261,18 +266,7 @@ export default function TransactionsScreen() {
 
   const performDelete = async (transaction: Transaction) => {
     try {
-      const isLocal = getLocalTransactions().some((item) => item.id === transaction.id);
-      if (isLocal) {
-        removeLocalTransaction(transaction.id);
-        applyAccountBalanceChanges(transaction, -1);
-        if (transaction.kind === 'expense' && transaction.category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), transaction.category, -transaction.amount);
-        if (transaction.kind === 'goal' && transaction.categoryId) {
-          if (transaction.contributionId) await removeGoalContribution(transaction.categoryId, transaction.contributionId);
-          else await addGoalContribution(transaction.categoryId, -transaction.amount);
-        }
-      } else {
-        await authenticatedFetch(`/transactions/${transaction.id}/`, { method: 'DELETE' });
-      }
+      await deleteTransaction(transaction.id);
       setTransactions((current) => current.filter((item) => item.id !== transaction.id));
       closeModal();
     } catch (error) {

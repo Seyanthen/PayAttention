@@ -13,8 +13,6 @@ import { isMockAuthenticated, logout } from "@/services/auth";
 import { getApiErrorMessage, getCurrentMonthSummary, getMonthlyReport, getRecurringTransactions, type FinancialSummary, type RecurringTransaction } from "@/services/api";
 import RecurringTransactionsModal from "@/components/RecurringTransactionsModal";
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
-import { getLocalTransactions, subscribeToLocalTransactions } from '@/services/transaction-store';
-import type { Transaction } from '@/services/transaction-types';
 import { BrandColors } from '@/constants/theme';
 
 const spendingCategories = [
@@ -44,7 +42,6 @@ export default function DashboardScreen() {
     const [recurringModalVisible, setRecurringModalVisible] = useState(false);
     const [recurringModalMode, setRecurringModalMode] = useState<"list" | "create">("list");
     const [summary, setSummary] = useState<FinancialSummary | null>(null);
-    const localTransactions = useSyncExternalStore(subscribeToLocalTransactions, getLocalTransactions, getLocalTransactions);
     const [monthlySpendingData, setMonthlySpendingData] = useState(monthlySpending);
     const [spendingCategoriesData, setSpendingCategoriesData] = useState(spendingCategories);
     const [summaryLoading, setSummaryLoading] = useState(true);
@@ -61,7 +58,7 @@ export default function DashboardScreen() {
             const current = await getCurrentMonthSummary();
             if (!isMounted.current) return;
             setSummary(current);
-            setSpendingCategoriesData(toCategoryData(current, localTransactions));
+            setSpendingCategoriesData(toCategoryData(current));
             try {
                 const end = new Date();
                 const start = new Date(end.getFullYear(), end.getMonth() - 5, 1);
@@ -75,7 +72,7 @@ export default function DashboardScreen() {
         } finally {
             if (isMounted.current) setSummaryLoading(false);
         }
-    }, [localTransactions]);
+    }, []);
 
     async function loadRecurring() {
         setRecurringLoading(true); setRecurringError("");
@@ -244,16 +241,12 @@ function formatMonthTitle(value: string) {
     return new Date(year, month - 1, 1).toLocaleString("en-US", { month: "long" });
 }
 
-function toCategoryData(value: FinancialSummary, localTransactions: Transaction[] = []) {
+function toCategoryData(value: FinancialSummary) {
     const colors = [BrandColors.primary, "#14b8a6", BrandColors.accent, "#8b5cf6", "#94a3b8"];
-    const currentMonth = new Date().toISOString().slice(0, 7);
     const totals = new Map<string, number>();
     value.by_category.forEach((category) => {
         const name = category.category_name || "Uncategorized";
         totals.set(name, (totals.get(name) ?? 0) + (category.total_minor ?? category.total_expenses_minor ?? 0));
-    });
-    localTransactions.filter((transaction) => transaction.date.slice(0, 7) === currentMonth && (transaction.kind === 'expense' || transaction.kind === 'goal')).forEach((transaction) => {
-        totals.set(transaction.category, (totals.get(transaction.category) ?? 0) + transaction.amount);
     });
     const total = [...totals.values()].reduce((sum, amount) => sum + amount, 0) || value.total_expenses_minor || 1;
     return [...totals.entries()].map(([name, amount], index) => ({ name, percentage: Math.round((amount / total) * 100), color: colors[index % colors.length] }));

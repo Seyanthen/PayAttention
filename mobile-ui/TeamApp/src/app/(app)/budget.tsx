@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   Keyboard,
@@ -17,7 +17,8 @@ import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
 import { BrandColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, validatePositiveDollarAmount } from '@/services/validation';
-import { addBudget, deleteBudget, formatBudgetMonth, getBudgets, getBudgetMonthWindow, subscribeToBudgets, updateBudget, type BudgetCategory } from '@/services/budget-store';
+import { getApiErrorMessage } from '@/services/api';
+import { addBudget, deleteBudget, formatBudgetMonth, getBudgets, getBudgetMonthWindow, loadBudgets, subscribeToBudgets, updateBudget, type BudgetCategory } from '@/services/budget-store';
 
 const formatCurrency = (amount: number) => formatMinorUnitsAsDollars(amount);
 
@@ -32,10 +33,12 @@ export default function BudgetScreen() {
   const [name, setName] = useState('');
   const [limit, setLimit] = useState('');
   const [error, setError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const [recurring, setRecurring] = useState(true);
   const [sortMode, setSortMode] = useState<'recent' | 'size'>('recent');
   const month = months[monthIndex] ?? months[currentMonthIndex];
   const categoriesInMonth = budgets[month] ?? [];
+  useEffect(() => { void loadBudgets().catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Unable to load budgets.')); }, []);
   const categories = useMemo(() => [...categoriesInMonth].sort((left, right) => sortMode === 'size' ? right.limit - left.limit : (right.lastActivityAt ?? 0) - (left.lastActivityAt ?? 0)), [categoriesInMonth, sortMode]);
   const totals = useMemo(() => {
     const budget = categories.reduce((total, category) => total + category.limit, 0);
@@ -48,25 +51,33 @@ export default function BudgetScreen() {
   const openCreateModal = () => { setEditingId(null); setName(''); setLimit(''); setRecurring(true); setError(''); setIsModalVisible(true); };
   const openEditModal = (category: BudgetCategory) => { setEditingId(category.id); setName(category.name); setLimit((category.limit / 100).toFixed(2)); setRecurring(category.recurring); setError(''); setIsModalVisible(true); };
 
-  const saveBudget = () => {
+  const saveBudget = async () => {
+    if (isSaving) return;
     const trimmedName = name.trim();
     const limitAmount = parseDollarAmountToMinorUnits(limit);
     if (!trimmedName || limitAmount === undefined) {
       setError(!trimmedName ? 'Enter a budget name.' : validatePositiveDollarAmount(limit, 'Monthly limit') ?? 'Enter a valid monthly limit.');
       return;
     }
-    if (editingId) {
-      updateBudget(month, editingId, { name: trimmedName, limit: limitAmount, recurring });
-    } else {
-      const colors = ['#4D9DE0', '#E07A5F', '#9B8AFB', '#55A878', '#D49A4A'];
-      addBudget(month, { id: `${trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`, name: trimmedName, spent: 0, limit: limitAmount, color: colors[categories.length % colors.length], recurring });
+    setIsSaving(true);
+    try {
+      if (editingId) {
+        await updateBudget(month, editingId, { name: trimmedName, limit: limitAmount, recurring });
+      } else {
+        const colors = ['#4D9DE0', '#E07A5F', '#9B8AFB', '#55A878', '#D49A4A'];
+        await addBudget(month, { id: `${trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`, name: trimmedName, spent: 0, limit: limitAmount, color: colors[categories.length % colors.length], recurring });
+      }
+      closeModal();
+    } catch (saveError) {
+      setError(getApiErrorMessage(saveError, 'Unable to save budget.'));
+    } finally {
+      setIsSaving(false);
     }
-    closeModal();
   };
 
   const confirmDelete = (category: BudgetCategory) => Alert.alert('Delete budget?', `Remove “${category.name}” from ${month}?`, [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: () => deleteBudget(month, category.id) },
+    { text: 'Delete', style: 'destructive', onPress: () => void deleteBudget(month, category.id) },
   ]);
 
   return (

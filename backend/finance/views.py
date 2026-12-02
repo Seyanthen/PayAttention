@@ -289,6 +289,18 @@ def current_budgets(request):
 
 
 @api_view(["GET"])
+def budget_window(request):
+    current = timezone.localdate().replace(day=1)
+    months = []
+    for offset in range(-12, 13):
+        month_index = current.month - 1 + offset
+        month = date(current.year + month_index // 12, month_index % 12 + 1, 1)
+        period_start, period_end = _month_bounds(month)
+        months.append(_budget_period_response(request.user, period_start, period_end))
+    return Response({"months": months})
+
+
+@api_view(["GET"])
 def budgets_for_month(request, month):
     try:
         requested_month = date.fromisoformat(f"{month}-01")

@@ -11,6 +11,7 @@ from .views import (
     budget_performance_report_view,
     budgets_for_month,
     current_budgets,
+    budget_window,
     current_month_summary,
     cash_flow_report_view,
     category_report_view,
@@ -42,6 +43,7 @@ urlpatterns = [
     path("reports/cash-flow/", cash_flow_report_view, name="cash-flow-report"),
     path("reports/budget-performance/", budget_performance_report_view, name="budget-performance-report"),
     path("budgets/current/", current_budgets, name="current-budgets"),
+    path("budgets/window/", budget_window, name="budget-window"),
     # Accept malformed named months so the view can return a useful 400,
     # while excluding numeric IDs used by the router's budget detail route.
     re_path(r"^budgets/(?P<month>\d{4}-\d{2}|[A-Za-z][A-Za-z0-9-]*)/$", budgets_for_month, name="budgets-for-month"),
