@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useFocusEffect } from 'expo-router';
 import {
   Alert,
   Keyboard,
@@ -39,6 +40,9 @@ export default function BudgetScreen() {
   const month = months[monthIndex] ?? months[currentMonthIndex];
   const categoriesInMonth = budgets[month] ?? [];
   useEffect(() => { void loadBudgets().catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Unable to load budgets.')); }, []);
+  useFocusEffect(useCallback(() => {
+    void loadBudgets().catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Unable to refresh budgets.'));
+  }, []));
   const categories = useMemo(() => [...categoriesInMonth].sort((left, right) => sortMode === 'size' ? right.limit - left.limit : (right.lastActivityAt ?? 0) - (left.lastActivityAt ?? 0)), [categoriesInMonth, sortMode]);
   const totals = useMemo(() => {
     const budget = categories.reduce((total, category) => total + category.limit, 0);
