@@ -113,6 +113,18 @@ class BalanceAdjustmentSerializer(serializers.Serializer):
         return attrs
 
 
+class SetBalanceSerializer(serializers.Serializer):
+    target_balance_minor = serializers.IntegerField()
+    occurred_on = serializers.DateField()
+
+    def validate(self, attrs):
+        account = self.context["account"]
+        user = _request_user(self)
+        if account.owner_id != getattr(user, "id", None):
+            raise serializers.ValidationError("You can only set the balance of an account that you own.")
+        return attrs
+
+
 class BudgetSerializer(serializers.ModelSerializer):
     class Meta:
         model = Budget

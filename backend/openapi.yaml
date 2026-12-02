@@ -89,6 +89,26 @@ paths:
         '400': {description: Invalid adjustment data}
         '401': {description: Authentication required}
         '404': {description: Account not found}
+  /accounts/{id}/set-balance/:
+    post:
+      description: Sets an owned account to a target balance by recording the required balance adjustment transaction. The current balance is calculated authoritatively on the server.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_balance_minor, occurred_on]
+              properties:
+                target_balance_minor: {type: integer, description: Desired balance in minor currency units}
+                occurred_on: {type: string, format: date}
+      responses:
+        '200': {description: Updated account with calculated balance}
+        '400': {description: Invalid target balance data}
+        '401': {description: Authentication required}
+        '404': {description: Account not found}
   /categories/:
     get: {responses: {'200': {description: User-owned categories}}}
     post: {responses: {'201': {description: Category created}}}

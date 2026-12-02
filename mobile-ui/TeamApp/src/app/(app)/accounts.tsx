@@ -15,8 +15,8 @@ import {
 } from 'react-native';
 import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, required, validatePositiveDollarAmount } from '@/services/validation';
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
-import { ApiAccount, adjustAccountBalance, createAccount, deleteAccount as deleteAccountRequest, getAccounts, getApiErrorMessage, updateAccount } from '@/services/api';
-import { addAccount, getAccounts as getSharedAccounts, hasPersistedAccounts, removeAccount, replaceAccount, replaceAccounts, subscribeToAccounts, type SharedAccount } from '@/services/account-store';
+import { ApiAccount, createAccount, deleteAccount as deleteAccountRequest, getAccounts, getApiErrorMessage, setAccountBalance, updateAccount } from '@/services/api';
+import { addAccount, getAccounts as getSharedAccounts, removeAccount, replaceAccount, replaceAccounts, subscribeToAccounts, type SharedAccount } from '@/services/account-store';
 import { BrandColors } from '@/constants/theme';
 
 type ModalMode = 'details' | 'edit' | 'add';
@@ -43,7 +43,9 @@ export default function AccountsScreen() {
       try {
         const rows = await getAccounts();
         if (!isMounted.current) return;
-        if (!hasPersistedAccounts()) replaceAccounts(rows.filter((row) => !row.is_archived).map(accountFromApi));
+        // A successful server response is authoritative. Replace any persisted
+        // local snapshot so cached balances cannot override backend balances.
+        replaceAccounts(rows.filter((row) => !row.is_archived).map(accountFromApi));
       } catch (error) {
         // Keep the existing hard-coded accounts available for testing bypass and offline use.
         if (isMounted.current) setLoadError(getApiErrorMessage(error, 'Unable to load accounts.'));
@@ -137,15 +139,11 @@ export default function AccountsScreen() {
           return;
         }
 
-        let saved = await updateAccount(selectedAccount.id, payload);
-        const difference = parsedBalance - selectedAccount.balance;
-        if (difference !== 0) {
-          saved = await adjustAccountBalance(selectedAccount.id, {
-            amount_minor: Math.abs(difference),
-            adjustment_direction: difference > 0 ? 'increase' : 'decrease',
-            occurred_on: new Date().toISOString().slice(0, 10),
-          });
-        }
+        await updateAccount(selectedAccount.id, payload);
+        const saved = await setAccountBalance(selectedAccount.id, {
+          target_balance_minor: parsedBalance,
+          occurred_on: new Date().toISOString().slice(0, 10),
+        });
         replaceAccount(accountFromApi(saved));
       } else {
         const saved = await createAccount({ ...payload, opening_balance_minor: parsedBalance });

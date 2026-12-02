@@ -3,10 +3,11 @@ from datetime import date
 import re
 import csv
 from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404
 
 from django.http import JsonResponse
 from django.utils import timezone
-from django.db import connection
+from django.db import connection, transaction as db_transaction
 from django.db.models import Q, IntegerField, Sum, Value
 from django.db.models.functions import Coalesce
 from rest_framework import permissions, serializers, status, viewsets
@@ -16,7 +17,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 
 from .models import Account, Budget, Category, Goal, GoalContribution, RecurringTransaction, Transaction
 from .permissions import IsOwner
-from .serializers import AccountSerializer, BalanceAdjustmentSerializer, BudgetSerializer, CategorySerializer, GoalContributionSerializer, GoalSerializer, RecurringTransactionSerializer, TransactionSerializer, UserSerializer
+from .serializers import AccountSerializer, BalanceAdjustmentSerializer, BudgetSerializer, CategorySerializer, GoalContributionSerializer, GoalSerializer, RecurringTransactionSerializer, SetBalanceSerializer, TransactionSerializer, UserSerializer
 from .services import account_balance_minor, advance_recurring_transaction, budget_performance_report, budget_spent_minor, budget_spent_minor_for_period, category_report, \
         cash_flow_report, financial_summary, goal_progress, monthly_report, import_transactions as import_transactions_service
 
@@ -64,6 +65,38 @@ class AccountViewSet(OwnedModelViewSet):
             occurred_on=adjustment.validated_data["occurred_on"],
             merchant="Balance adjustment",
         )
+        return Response(AccountSerializer(account, context={"request": request}).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="set-balance")
+    def set_balance(self, request, *args, **kwargs):
+        with db_transaction.atomic():
+            account = get_object_or_404(
+                Account.objects.select_for_update(),
+                id=self.kwargs["pk"],
+                owner=request.user,
+            )
+            target = SetBalanceSerializer(
+                data=request.data,
+                context={"request": request, "account": account},
+            )
+            target.is_valid(raise_exception=True)
+            current = account_balance_minor(account)
+            difference = target.validated_data["target_balance_minor"] - current
+            if difference:
+                Transaction.objects.create(
+                    owner=request.user,
+                    account=account,
+                    transaction_type=Transaction.TransactionType.ADJUSTMENT,
+                    adjustment_direction=(
+                        Transaction.AdjustmentDirection.INCREASE
+                        if difference > 0
+                        else Transaction.AdjustmentDirection.DECREASE
+                    ),
+                    amount_minor=abs(difference),
+                    currency=account.currency,
+                    occurred_on=target.validated_data["occurred_on"],
+                    merchant="Balance adjustment",
+                )
         return Response(AccountSerializer(account, context={"request": request}).data, status=status.HTTP_200_OK)
 
 

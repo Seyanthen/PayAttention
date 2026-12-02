@@ -46,6 +46,28 @@ class FinanceApiTests(APITestCase):
         self.assertEqual(summary.data["total_income_minor"], 0)
         self.assertEqual(summary.data["total_expenses_minor"], 0)
 
+    def test_persisted_transaction_and_target_balance_remain_authoritative(self):
+        response = self.client.post(reverse("transaction-list"), {
+            "account": self.account.id,
+            "category": self.income_category.id,
+            "transaction_type": "income",
+            "amount_minor": 56700,
+            "currency": "USD",
+            "occurred_on": "2026-01-15",
+            "merchant": "Deposit",
+            "note": "Persisted transaction",
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(account_balance_minor(self.account), 66700)
+
+        saved = self.client.post(reverse("account-set-balance", args=[self.account.id]), {
+            "target_balance_minor": 150000,
+            "occurred_on": "2026-01-16",
+        }, format="json")
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.data["balance_minor"], 150000)
+        self.assertEqual(account_balance_minor(self.account), 150000)
+
     def test_balance_adjustment_is_owner_scoped_and_requires_direction(self):
         foreign = Account.objects.create(owner=self.other_user, name="Other", opening_balance_minor=0)
         response = self.client.post(reverse("account-adjust-balance", args=[foreign.id]), {

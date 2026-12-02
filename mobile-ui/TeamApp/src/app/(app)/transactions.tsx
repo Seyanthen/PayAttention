@@ -15,27 +15,18 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { authenticatedGet, createTransaction, deleteTransaction, getApiErrorMessage } from '@/services/api';
+import { authenticatedFetch, authenticatedGet, createTransaction, getAccounts as getApiAccounts, getApiErrorMessage, type ApiAccount, type ApiTransaction as ApiTransactionResponse } from '@/services/api';
+import { isMockAuthenticated } from '@/services/auth';
 import { parseDollarAmountToMinorUnits, validateTransaction, validateTransactionFilters, type ValidationErrors } from '@/services/validation';
 import { addGoalContribution, getGoals, removeGoalContribution, subscribeToGoals } from '@/services/goal-store';
+import { addLocalTransaction, getLocalTransactions, removeLocalTransaction } from '@/services/transaction-store';
 import type { Transaction, TransactionKind } from '@/services/transaction-types';
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
 import { addBudgetSpent, getBudgets, getCurrentBudgetMonth, subscribeToBudgets } from '@/services/budget-store';
-import { adjustAccountBalance, getAccounts as getSharedAccounts, subscribeToAccounts } from '@/services/account-store';
+import { adjustAccountBalance, getAccounts as getSharedAccounts, replaceAccounts, subscribeToAccounts } from '@/services/account-store';
 import { BrandColors } from '@/constants/theme';
 
-type ApiTransaction = {
-  id: number;
-  account: number;
-  category: number | null;
-  transaction_type: TransactionKind;
-  adjustment_direction?: 'increase' | 'decrease' | null;
-  amount_minor: number;
-  occurred_on: string;
-  merchant: string;
-  note: string;
-  created_at?: string;
-};
+type ApiTransaction = ApiTransactionResponse;
 
 type Lookup = { id: number; name: string; category_type?: 'expense' | 'income' };
 
@@ -136,14 +127,21 @@ export default function TransactionsScreen() {
         throw new Error('Invalid transaction response.');
       }
       if (!isMounted.current) return;
-      const typedAccounts = accountRows as Lookup[];
+      const typedApiAccounts = accountRows as ApiAccount[];
+      const typedAccounts = typedApiAccounts as Lookup[];
       const typedCategories = categoryRows as Lookup[];
       setAccounts(typedAccounts);
       setCategories(typedCategories);
+      replaceAccounts(typedApiAccounts.filter((row) => !row.is_archived).map(sharedAccountFromApi));
       const serverTransactions = (transactionRows as ApiTransaction[]).map((row) => transactionFromApi(row, typedAccounts, typedCategories));
       setTransactions((current) => {
-        if (nextFilters.transactionType === 'goal' || (nextFilters.category && !/^\d+$/.test(nextFilters.category))) return serverTransactions.filter((transaction) => matchesFilters(transaction, nextFilters));
-        return sortTransactions(serverTransactions);
+        const matchingLocalTransactions = isMockAuthenticated()
+          ? getLocalTransactions().filter((transaction) => matchesFilters(transaction, nextFilters))
+          : [];
+        const merged = sortTransactions([...serverTransactions, ...matchingLocalTransactions]);
+        if (nextFilters.transactionType === 'goal' || (nextFilters.category && !/^\d+$/.test(nextFilters.category))) return merged.filter((transaction) => matchesFilters(transaction, nextFilters));
+        if (nextFilters.transactionType) return sortTransactions(serverTransactions);
+        return merged;
       });
     } catch (error) {
       if (isMounted.current) setLoadError(getApiErrorMessage(error, 'Unable to load transactions. Please try again.'));
@@ -239,18 +237,57 @@ export default function TransactionsScreen() {
         return;
       }
     }
-    if (kind !== 'goal') {
-      const accountRow = accounts.find((item) => item.name === account);
-      const transferRow = accounts.find((item) => item.name === transferAccount);
-      const categoryRow = categories.find((item) => item.name === category && item.id > 0);
-      try {
-        const saved = await createTransaction({ account: accountRow?.id ?? 0, category: categoryRow?.id ?? null, transaction_type: kind === 'adjustment' ? 'adjustment' : kind, adjustment_direction: kind === 'adjustment' ? 'increase' : null, amount_minor: amountMinor, occurred_on: date.trim(), merchant: merchant.trim(), note: notes.trim(), transfer_account: kind === 'transfer' ? (transferRow?.id ?? null) : null });
-        const newTransaction = transactionFromApi(saved, accounts, categories);
-        setTransactions((current) => sortTransactions([newTransaction, ...current]));
-      } catch (error) {
-        setFieldErrors({ merchant: getApiErrorMessage(error, 'Unable to save the transaction.') });
+    const newTransaction: Transaction = { id: Date.now(), merchant: merchant.trim(), amount: amountMinor, category: kind === 'goal' ? goals.find((item) => item.id === category)?.name ?? category : category, categoryId: kind === 'goal' ? category : undefined, contributionId, account, date: date.trim(), timestamp: new Date().toISOString(), notes: notes.trim(), kind };
+    newTransaction.transferAccount = kind === 'transfer' ? transferAccount : undefined;
+
+    try {
+      if (!isMockAuthenticated() && (kind === 'expense' || kind === 'income' || kind === 'transfer')) {
+        const accountRow = accounts.find((item) => item.name === account);
+        const transferAccountRow = transferAccount ? accounts.find((item) => item.name === transferAccount) : undefined;
+        if (!accountRow || (kind === 'transfer' && !transferAccountRow)) {
+          setFieldErrors({ account: 'Select a valid account.' });
+          return;
+        }
+        const categoryRow = kind === 'expense' || kind === 'income'
+          ? categories.find((item) => item.name === category && item.category_type === kind)
+          : undefined;
+        const saved = await createTransaction({
+          account: accountRow.id,
+          category: categoryRow?.id ?? null,
+          transaction_type: kind,
+          amount_minor: amountMinor,
+          occurred_on: date.trim(),
+          merchant: merchant.trim(),
+          note: notes.trim(),
+          transfer_account: transferAccountRow?.id ?? null,
+        });
+        const persisted = transactionFromApi(saved, accounts, categories);
+        if (kind === 'expense' && category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), category, amountMinor);
+        setTransactions((current) => sortTransactions([persisted, ...current]));
+        try {
+          const refreshedAccounts = await getApiAccounts();
+          replaceAccounts(refreshedAccounts.filter((row) => !row.is_archived).map(sharedAccountFromApi));
+        } catch {
+          // The transaction is already persisted; the next account refresh will reconcile balances.
+        }
+        closeModal();
         return;
       }
+
+      if (!isMockAuthenticated()) {
+        // Goal contributions have their own backend resource; they are not
+        // transaction records and must not be persisted in local storage.
+        closeModal();
+        return;
+      }
+
+      addLocalTransaction(newTransaction);
+      if (kind === 'expense' && category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), category, amountMinor);
+      applyAccountBalanceChanges(newTransaction, 1);
+      setTransactions((current) => sortTransactions([newTransaction, ...current]));
+    } catch (error) {
+      setFieldErrors({ account: getApiErrorMessage(error, 'Unable to save the transaction.') });
+      return;
     }
     closeModal();
   };
@@ -266,7 +303,18 @@ export default function TransactionsScreen() {
 
   const performDelete = async (transaction: Transaction) => {
     try {
-      await deleteTransaction(transaction.id);
+      const isLocal = isMockAuthenticated() && getLocalTransactions().some((item) => item.id === transaction.id);
+      if (isLocal) {
+        removeLocalTransaction(transaction.id);
+        applyAccountBalanceChanges(transaction, -1);
+        if (transaction.kind === 'expense' && transaction.category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), transaction.category, -transaction.amount);
+        if (transaction.kind === 'goal' && transaction.categoryId) {
+          if (transaction.contributionId) await removeGoalContribution(transaction.categoryId, transaction.contributionId);
+          else await addGoalContribution(transaction.categoryId, -transaction.amount);
+        }
+      } else {
+        await authenticatedFetch(`/transactions/${transaction.id}/`, { method: 'DELETE' });
+      }
       setTransactions((current) => current.filter((item) => item.id !== transaction.id));
       closeModal();
     } catch (error) {
@@ -479,6 +527,17 @@ function applyAccountBalanceChanges(transaction: Transaction, multiplier: 1 | -1
 }
 function sortTransactions(items: Transaction[]) {
   return [...items].sort((a, b) => b.date.localeCompare(a.date) || (b.timestamp ?? '').localeCompare(a.timestamp ?? '') || b.id - a.id);
+}
+
+function sharedAccountFromApi(account: ApiAccount) {
+  return {
+    id: account.id,
+    name: account.name,
+    type: account.account_type === 'cash' ? 'Cash' : account.account_type[0].toUpperCase() + account.account_type.slice(1),
+    balance: account.balance_minor ?? account.opening_balance_minor,
+    last4: '0000',
+    persisted: true,
+  };
 }
 
 function matchesFilters(transaction: Transaction, filters: TransactionFilters) {
