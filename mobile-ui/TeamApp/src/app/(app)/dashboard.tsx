@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { router, useFocusEffect } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { router } from "expo-router";
 import {
     ActivityIndicator,
     Pressable,
@@ -30,39 +30,6 @@ export default function DashboardScreen() {
     const [recurringError, setRecurringError] = useState("");
     const [recurringModalVisible, setRecurringModalVisible] = useState(false);
     const [recurringModalMode, setRecurringModalMode] = useState<"list" | "create">("list");
-    const [summary, setSummary] = useState<FinancialSummary | null>(null);
-    const [monthlySpendingData, setMonthlySpendingData] = useState(monthlySpending);
-    const [spendingCategoriesData, setSpendingCategoriesData] = useState(spendingCategories);
-    const [summaryLoading, setSummaryLoading] = useState(true);
-    const [summaryError, setSummaryError] = useState("");
-
-    const loadSummary = useCallback(async () => {
-        if (isMockAuthenticated()) {
-            setSummaryLoading(false);
-            return;
-        }
-
-        setSummaryLoading(true); setSummaryError("");
-        try {
-            const current = await getCurrentMonthSummary();
-            if (!isMounted.current) return;
-            setSummary(current);
-            setSpendingCategoriesData(toCategoryData(current));
-            try {
-                const end = new Date();
-                const start = new Date(end.getFullYear(), end.getMonth() - 5, 1);
-                const monthly = await getMonthlyReport(formatDate(start), formatDate(end));
-                if (isMounted.current) setMonthlySpendingData(monthly.months.map((month) => ({ month: formatMonth(month.month), amount: month.expenses_minor })));
-            } catch {
-                // The primary balance and current-month metrics remain usable if the trend report is unavailable.
-            }
-        } catch (error) {
-            if (isMounted.current) setSummaryError(getApiErrorMessage(error, "Unable to load dashboard data."));
-        } finally {
-            if (isMounted.current) setSummaryLoading(false);
-        }
-    }, []);
-
     async function loadRecurring() {
         setRecurringLoading(true); setRecurringError("");
         try { setRecurring((await getRecurringTransactions()).slice(0, 4)); }
@@ -135,8 +102,6 @@ export default function DashboardScreen() {
                     <SummaryRow label="Net" amount={formatCurrency(analytics?.monthly_cash_flow_minor ?? 0)} amountStyle={styles.netText} />
                 </View>
 
-                {summaryError ? <Text style={styles.message}>{summaryError}</Text> : null}
-
                 <View style={styles.chartCard} accessibilityLabel="Spending by category chart">
                     <View style={styles.chartHeader}>
                         <Text style={styles.chartTitle}>Spending by category</Text>
@@ -145,10 +110,10 @@ export default function DashboardScreen() {
                     {analyticsError ? <View><Text style={styles.message}>{analyticsError}</Text><Pressable onPress={() => void loadAnalytics()}><Text style={styles.linkText}>Retry</Text></Pressable></View> : null}
                     {!analyticsLoading && !analyticsError && (analytics?.categories.length ?? 0) === 0 ? <Text style={styles.emptyText}>No expenses in this period yet.</Text> : null}
                     {(analytics?.categories ?? []).map((category, index) => (
-                        <View key={category.name} style={styles.categoryRow}>
+                        <View key={category.category_name} style={styles.categoryRow}>
                             <View style={styles.categoryLabelRow}>
                                 <View style={[styles.categoryDot, { backgroundColor: chartColors[index % chartColors.length] }]} />
-                                <Text style={styles.categoryName}>{category.name}</Text>
+                                <Text style={styles.categoryName}>{category.category_name}</Text>
                                 <Text style={styles.categoryAmount}>{formatCurrency(category.total_minor)}</Text>
                                 <Text style={styles.categoryPercentage}>{category.percentage.toFixed(1)}%</Text>
                             </View>
@@ -219,40 +184,6 @@ function SummaryRow({ label, amount, amountStyle }: { label: string; amount: str
             <Text style={[styles.summaryAmount, amountStyle]}>{amount}</Text>
         </View>
     );
-}
-
-function formatCurrency(minor: number, includePlus = false) {
-    const dollars = Math.abs(minor / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-    return `${minor < 0 ? "-" : includePlus && minor > 0 ? "+" : ""}${dollars}`;
-}
-
-function formatCompactCurrency(minor: number) {
-    return `$${(minor / 100000).toFixed(1)}k`;
-}
-
-function formatDate(value: Date) {
-    return value.toISOString().slice(0, 10);
-}
-
-function formatMonth(value: string) {
-    const [year, month] = value.split("-").map(Number);
-    return new Date(year, month - 1, 1).toLocaleString("en-US", { month: "short" });
-}
-
-function formatMonthTitle(value: string) {
-    const [year, month] = value.split("-").map(Number);
-    return new Date(year, month - 1, 1).toLocaleString("en-US", { month: "long" });
-}
-
-function toCategoryData(value: FinancialSummary) {
-    const colors = [BrandColors.primary, "#14b8a6", BrandColors.accent, "#8b5cf6", "#94a3b8"];
-    const totals = new Map<string, number>();
-    value.by_category.forEach((category) => {
-        const name = category.category_name || "Uncategorized";
-        totals.set(name, (totals.get(name) ?? 0) + (category.total_minor ?? category.total_expenses_minor ?? 0));
-    });
-    const total = [...totals.values()].reduce((sum, amount) => sum + amount, 0) || value.total_expenses_minor || 1;
-    return [...totals.entries()].map(([name, amount], index) => ({ name, percentage: Math.round((amount / total) * 100), color: colors[index % colors.length] }));
 }
 
 const styles = StyleSheet.create({
