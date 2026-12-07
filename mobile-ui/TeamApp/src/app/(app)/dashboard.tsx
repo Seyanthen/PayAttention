@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { router } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
 import {
     ActivityIndicator,
     Pressable,
@@ -41,11 +41,6 @@ export default function DashboardScreen() {
         isMounted.current = false;
     }, []);
 
-    useEffect(() => {
-        const timer = setTimeout(() => { void loadRecurring(); }, 0);
-        return () => clearTimeout(timer);
-    }, []);
-
     async function loadAnalytics() {
         setAnalyticsLoading(true); setAnalyticsError("");
         try { setAnalytics(await getFinanceAnalytics()); }
@@ -53,10 +48,10 @@ export default function DashboardScreen() {
         finally { setAnalyticsLoading(false); }
     }
 
-    useEffect(() => {
-        const timer = setTimeout(() => { void loadAnalytics(); }, 0);
-        return () => clearTimeout(timer);
-    }, []);
+    useFocusEffect(useCallback(() => {
+        void loadRecurring();
+        void loadAnalytics();
+    }, []));
 
     async function handleLogout() {
         if (isLoggingOut) return;
@@ -232,7 +227,7 @@ const styles = StyleSheet.create({
     trendColumn: { alignItems: "center", flex: 1, height: "100%", justifyContent: "flex-end" },
     trendAmount: { color: "#64748b", fontSize: 11, marginBottom: 6 },
     trendBarTrack: { alignItems: "center", backgroundColor: "#eff6ff", borderRadius: 6, height: 112, justifyContent: "flex-end", overflow: "hidden", width: 24 },
-    trendBar: { backgroundColor: BrandColors.accent, borderRadius: 6, minHeight: 8, width: "100%" },
+    trendBar: { backgroundColor: "#DB7900", borderRadius: 6, minHeight: 8, width: "100%" },
     trendMonth: { color: "#64748b", fontSize: 12, marginTop: 8 },
     chartLegend: { color: "#94a3b8", fontSize: 12, marginTop: 14 },
     recurringCard: { backgroundColor: "#ffffff", borderColor: "#e2e8f0", borderRadius: 16, borderWidth: 1, marginTop: 20, padding: 20 },
@@ -244,7 +239,7 @@ const styles = StyleSheet.create({
     emptyText: { color: "#64748b", paddingVertical: 12 },
     linkText: { color: BrandColors.accent, fontWeight: "700", marginTop: 8 },
     recurringActions: { flexDirection: "row", gap: 8, marginTop: 16 },
-    secondaryButton: { alignItems: "center", borderColor: BrandColors.accent, borderRadius: 8, borderWidth: 1, flex: 1, padding: 10 },
+    secondaryButton: { alignItems: "center", borderColor: "#B36200", borderRadius: 8, borderWidth: 1, flex: 1, padding: 10 },
     secondaryButtonText: { color: "#B36200", fontWeight: "700" },
     primarySmallButton: { alignItems: "center", backgroundColor: BrandColors.primary, borderRadius: 8, flex: 1, padding: 10 },
     primarySmallButtonText: { color: "#fff", fontSize: 12, fontWeight: "700", textAlign: "center" },

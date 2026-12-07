@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import {
   Keyboard,
@@ -72,10 +73,15 @@ export default function TransactionsScreen() {
   const [transferAccount, setTransferAccount] = useState('');
   const [fieldErrors, setFieldErrors] = useState<ValidationErrors>({});
   const [isSavingTransaction, setIsSavingTransaction] = useState(false);
+  const filtersRef = useRef(filters);
 
   useEffect(() => () => {
     isMounted.current = false;
   }, []);
+
+  useEffect(() => {
+    filtersRef.current = filters;
+  }, [filters]);
 
   function transactionFromApi(row: ApiTransaction, accountRows: Lookup[], categoryRows: Lookup[]): Transaction {
     return {
@@ -154,14 +160,11 @@ export default function TransactionsScreen() {
     }
   }
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      void loadTransactions(false);
-    }, 0);
-    return () => clearTimeout(timer);
-    // This is intentionally a one-time initial fetch; later fetches use explicit user actions.
+  useFocusEffect(useCallback(() => {
+    void loadTransactions(true, filtersRef.current);
+    // The ref keeps the current filters without rerunning the focus effect for every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, []));
 
   const applyFilters = () => {
     const nextErrors = validateTransactionFilters(filters);
@@ -229,12 +232,13 @@ export default function TransactionsScreen() {
       const amountMinor = parseDollarAmountToMinorUnits(amount);
       if (amountMinor === undefined) return;
       let contributionId: number | undefined;
-      if (kind === 'goal') {
-        const goal = goals.find((item) => item.id === category);
-        if (!goal) {
-          setFieldErrors({ category: 'Select a savings goal.' });
-          return;
-        }
+      const goal = kind === 'goal' ? goals.find((item) => item.id === category) : undefined;
+      if (kind === 'goal' && !goal) {
+        setFieldErrors({ category: 'Select a savings goal.' });
+        return;
+      }
+      closeModal();
+      if (kind === 'goal' && goal) {
         try {
           contributionId = await addGoalContribution(goal.id, amountMinor);
         } catch (error) {
@@ -275,14 +279,12 @@ export default function TransactionsScreen() {
           } catch {
             // The transaction is already persisted; the next account refresh will reconcile balances.
           }
-          closeModal();
           return;
         }
 
         if (!isMockAuthenticated()) {
           // Goal contributions have their own backend resource; they are not
           // transaction records and must not be persisted in local storage.
-          closeModal();
           return;
         }
 
@@ -294,7 +296,6 @@ export default function TransactionsScreen() {
         setFieldErrors({ account: getApiErrorMessage(error, 'Unable to save the transaction.') });
         return;
       }
-      closeModal();
     } finally {
       setIsSavingTransaction(false);
     }

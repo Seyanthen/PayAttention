@@ -1,22 +1,16 @@
 {
   "expo": {
-    "name": "₱ay Attention",
-    "slug": "₱ay Attention",
+    "name": "Pay Attention",
+    "slug": "pay-attention",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/PA-icon.png",
     "scheme": "teamapp",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/PA-icon.png"
     },
     "android": {
-      "adaptiveIcon": {
-          "backgroundColor": "#0056c3",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
-      },
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -29,7 +23,7 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#0056c3",
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/images/PA-icon.png",
           "imageWidth": 76
         }
       ],

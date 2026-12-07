@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -12,6 +12,7 @@ import {
   View,
   Alert,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 
 import { BrandColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -32,9 +33,13 @@ export default function GoalsScreen() {
   const [deadline, setDeadline] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const refreshGoals = useCallback(() => {
     void loadGoals().catch((loadError) => setError(getApiErrorMessage(loadError, 'Unable to load savings goals.')));
   }, []);
+
+  useFocusEffect(useCallback(() => {
+    refreshGoals();
+  }, [refreshGoals]));
 
   const totals = useMemo(() => {
     const savedAmount = goals.reduce((total, goal) => total + goal.saved, 0);
