@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, required, validatePositiveDollarAmount } from '@/services/validation';
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
-import { ApiAccount, createAccount, deleteAccount as deleteAccountRequest, getAccounts, getApiErrorMessage, setAccountBalance, updateAccount } from '@/services/api';
+import { ApiAccount, createAccount, deleteAccount as deleteAccountRequest, getAccounts, getApiErrorMessage, updateAccount } from '@/services/api';
 import { addAccount, getAccounts as getSharedAccounts, removeAccount, replaceAccount, replaceAccounts, subscribeToAccounts, type SharedAccount } from '@/services/account-store';
 import { BrandColors } from '@/constants/theme';
 
@@ -65,8 +65,6 @@ export default function AccountsScreen() {
     setSelectedAccount(account);
     setName(account.name);
     setType(account.type);
-    setBalance(formatMinorUnitsAsDollars(Math.abs(account.balance)).slice(1));
-    setBalanceIsNegative(account.balance < 0);
     setFieldErrors({});
     setModalMode('edit');
   };
@@ -115,16 +113,12 @@ export default function AccountsScreen() {
   const saveAccount = async () => {
     const nextErrors = {
       name: required(name, 'Account name'),
-      balance: validatePositiveDollarAmount(balance, 'Balance'),
+      ...(modalMode === 'add' ? { balance: validatePositiveDollarAmount(balance, 'Balance') } : {}),
     };
-    if (nextErrors.name || nextErrors.balance) {
+    if (nextErrors.name || (modalMode === 'add' && nextErrors.balance)) {
       setFieldErrors(nextErrors);
       return;
     }
-
-    const absoluteBalance = parseDollarAmountToMinorUnits(balance);
-    if (absoluteBalance === undefined) return;
-    const parsedBalance = balanceIsNegative ? -absoluteBalance : absoluteBalance;
 
     const payload = {
       name: name.trim() || 'New Account',
@@ -134,18 +128,17 @@ export default function AccountsScreen() {
     try {
       if (modalMode === 'edit' && selectedAccount) {
         if (!selectedAccount.persisted) {
-          replaceAccount({ ...selectedAccount, name: payload.name, type, balance: parsedBalance });
+          replaceAccount({ ...selectedAccount, name: payload.name, type });
           closeModal();
           return;
         }
 
-        await updateAccount(selectedAccount.id, payload);
-        const saved = await setAccountBalance(selectedAccount.id, {
-          target_balance_minor: parsedBalance,
-          occurred_on: new Date().toISOString().slice(0, 10),
-        });
+        const saved = await updateAccount(selectedAccount.id, payload);
         replaceAccount(accountFromApi(saved));
       } else {
+        const absoluteBalance = parseDollarAmountToMinorUnits(balance);
+        if (absoluteBalance === undefined) return;
+        const parsedBalance = balanceIsNegative ? -absoluteBalance : absoluteBalance;
         const saved = await createAccount({ ...payload, opening_balance_minor: parsedBalance });
         addAccount(accountFromApi(saved));
       }
@@ -263,28 +256,36 @@ export default function AccountsScreen() {
                 </View>
 
                 <Text style={styles.inputLabel}>Current balance in US dollars</Text>
-                {modalMode === 'edit' ? <Text style={styles.balanceHint}>Changes are recorded as a balance adjustment.</Text> : null}
-                <TextInput
-                  style={styles.input}
-                  value={balance}
-                  onChangeText={setBalance}
-                  onChange={(event) => {
-                    setBalance(event.nativeEvent.text);
-                    setFieldErrors((current) => ({ ...current, balance: undefined }));
-                  }}
-                  placeholder="$0.00"
-                  keyboardType="decimal-pad"
-                  blurOnSubmit
-                />
-                {fieldErrors.balance ? <Text style={styles.fieldError}>{fieldErrors.balance}</Text> : null}
+                {modalMode === 'edit' && selectedAccount ? (
+                  <>
+                    <Text style={styles.detailBalance}>{formatCurrency(selectedAccount.balance)}</Text>
+                    <Text style={styles.balanceHint}>Current balance cannot be edited here. Add a transaction to change it.</Text>
+                  </>
+                ) : (
+                  <>
+                    <TextInput
+                      style={styles.input}
+                      value={balance}
+                      onChangeText={setBalance}
+                      onChange={(event) => {
+                        setBalance(event.nativeEvent.text);
+                        setFieldErrors((current) => ({ ...current, balance: undefined }));
+                      }}
+                      placeholder="$0.00"
+                      keyboardType="decimal-pad"
+                      blurOnSubmit
+                    />
+                    {fieldErrors.balance ? <Text style={styles.fieldError}>{fieldErrors.balance}</Text> : null}
 
-                <Pressable
-                  style={[styles.signButton, balanceIsNegative && styles.negativeSignButton]}
-                  onPress={() => setBalanceIsNegative((isNegative) => !isNegative)}>
-                  <Text style={[styles.signButtonText, balanceIsNegative && styles.negativeSignButtonText]}>
-                    {balanceIsNegative ? 'Negative balance' : 'Positive balance'}
-                  </Text>
-                </Pressable>
+                    <Pressable
+                      style={[styles.signButton, balanceIsNegative && styles.negativeSignButton]}
+                      onPress={() => setBalanceIsNegative((isNegative) => !isNegative)}>
+                      <Text style={[styles.signButtonText, balanceIsNegative && styles.negativeSignButtonText]}>
+                        {balanceIsNegative ? 'Negative balance' : 'Positive balance'}
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
 
                 <Pressable style={styles.primaryButton} onPress={saveAccount}>
                   <Text style={styles.primaryButtonText}>
