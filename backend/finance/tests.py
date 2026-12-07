@@ -6,7 +6,7 @@ from django.urls import reverse
 from rest_framework.test import APITestCase
 
 from .models import Account, Budget, Category, Goal, GoalContribution, RecurringTransaction, Transaction
-from .services import account_balance_minor, advance_recurring_transaction, expenses_minor, financial_summary, income_minor, monthly_expenses_minor, monthly_income_minor, monthly_net_cash_flow_minor, next_recurring_date, user_total_assets_minor, user_total_balance_minor
+from .services import account_balance_minor, advance_recurring_transaction, cash_flow_report, category_report, expenses_minor, financial_summary, income_minor, monthly_expenses_minor, monthly_income_minor, monthly_net_cash_flow_minor, monthly_report, next_recurring_date, user_total_assets_minor, user_total_balance_minor
 
 
 class FinanceApiTests(APITestCase):
@@ -99,6 +99,60 @@ class FinanceApiTests(APITestCase):
         self.assertEqual(monthly_income_minor(self.user, 2026, 1), 200000)
         self.assertEqual(monthly_expenses_minor(self.user, 2026, 1), 32700)
         self.assertEqual(monthly_net_cash_flow_minor(self.user, 2026, 1), 167300)
+
+    def test_known_ten_transaction_scenario_matches_manual_totals_across_reports(self):
+        """Keep the finance calculations tied to a hand-calculated scenario.
+
+        The amounts intentionally use integer minor units so the expected
+        values are independently verifiable: 10 transactions, $827.43 in
+        expenses, and $2,000.00 in income.
+        """
+        expense_amounts = [12500, 9999, 8750, 4200, 3000, 12000, 32294]
+        income_amounts = [100000, 50000, 50000]
+        for index, amount in enumerate(expense_amounts):
+            Transaction.objects.create(
+                owner=self.user,
+                account=self.account,
+                category=self.expense_category,
+                transaction_type=Transaction.TransactionType.EXPENSE,
+                amount_minor=amount,
+                occurred_on=date(2026, 9, 1 + index),
+            )
+        for index, amount in enumerate(income_amounts):
+            Transaction.objects.create(
+                owner=self.user,
+                account=self.account,
+                category=self.income_category,
+                transaction_type=Transaction.TransactionType.INCOME,
+                amount_minor=amount,
+                occurred_on=date(2026, 9, 20 + index),
+            )
+
+        expected_expenses = 82743
+        expected_income = 200000
+        expected_net = expected_income - expected_expenses
+        period_start, period_end = date(2026, 9, 1), date(2026, 9, 30)
+
+        self.assertEqual(Transaction.objects.filter(owner=self.user).count(), 10)
+        self.assertEqual(expenses_minor(self.user, period_start, period_end), expected_expenses)
+        self.assertEqual(income_minor(self.user, period_start, period_end), expected_income)
+        self.assertEqual(monthly_expenses_minor(self.user, 2026, 9), expected_expenses)
+        self.assertEqual(monthly_income_minor(self.user, 2026, 9), expected_income)
+        self.assertEqual(monthly_net_cash_flow_minor(self.user, 2026, 9), expected_net)
+        self.assertEqual(account_balance_minor(self.account), self.account.opening_balance_minor + expected_net)
+
+        summary = financial_summary(self.user, period_start, period_end)
+        self.assertEqual(summary["total_expenses_minor"], expected_expenses)
+        self.assertEqual(summary["total_income_minor"], expected_income)
+        self.assertEqual(summary["monthly_cash_flow_minor"], expected_net)
+        self.assertEqual(monthly_report(self.user, period_start, period_end)["months"], [{
+            "month": "2026-09",
+            "income_minor": expected_income,
+            "expenses_minor": expected_expenses,
+            "net_cash_flow_minor": expected_net,
+        }])
+        self.assertEqual(category_report(self.user, period_start, period_end)["total_expenses_minor"], expected_expenses)
+        self.assertEqual(cash_flow_report(self.user, period_start, period_end)["net_cash_flow_minor"], expected_net)
 
     def test_sprint_two_financial_summary_returns_database_metrics(self):
         credit = Account.objects.create(owner=self.user, name="Credit Card", account_type=Account.AccountType.CREDIT)
@@ -521,6 +575,38 @@ class FinanceApiTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["budgets"][0]["budget_id"], budget.id)
         self.assertEqual(response.data["budgets"][0]["spent_minor"], 1500)
+
+    def test_budget_performance_report_returns_dashboard_totals_and_over_budget_categories(self):
+        budget = Budget.objects.create(
+            owner=self.user,
+            category=self.expense_category,
+            name="Food",
+            amount_minor=5000,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+        )
+        Transaction.objects.create(
+            owner=self.user,
+            account=self.account,
+            category=self.expense_category,
+            transaction_type="expense",
+            amount_minor=6000,
+            occurred_on=date(2026, 2, 15),
+        )
+
+        response = self.client.get(reverse("budget-performance-report"), {"start": "2026-02-01", "end": "2026-02-28"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total_budget_minor"], 5000)
+        self.assertEqual(response.data["total_spent_minor"], 6000)
+        self.assertEqual(response.data["total_remaining_minor"], -1000)
+        self.assertEqual(response.data["budgets"][0]["category_name"], "Food")
+        self.assertEqual(response.data["budgets"][0]["percentage_used"], 120.0)
+        self.assertTrue(response.data["budgets"][0]["over_budget"])
+        self.assertEqual(response.data["over_budget_categories"][0]["budget_id"], budget.id)
+        self.assertEqual(response.data["over_budget_categories"][0]["over_by_minor"], 1000)
+        self.assertEqual(response.data["spending_by_category"][0]["category_name"], "Food")
+        self.assertEqual(response.data["spending_by_category"][0]["total_minor"], 6000)
 
     def test_goals_are_owner_scoped_and_progress_is_aggregated(self):
         goal = Goal.objects.create(owner=self.user, name="Emergency fund", target_amount_minor=10000, target_date=date(2027, 6, 1))

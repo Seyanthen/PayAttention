@@ -9,34 +9,23 @@ import {
     View,
 } from "react-native";
 
-import { isMockAuthenticated, logout } from "@/services/auth";
-import { getApiErrorMessage, getCurrentMonthSummary, getMonthlyReport, getRecurringTransactions, type FinancialSummary, type RecurringTransaction } from "@/services/api";
+import { logout } from "@/services/auth";
+import { getApiErrorMessage, getFinanceAnalytics, getRecurringTransactions, type FinanceAnalytics, type RecurringTransaction } from "@/services/api";
 import RecurringTransactionsModal from "@/components/RecurringTransactionsModal";
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
 import { BrandColors } from '@/constants/theme';
 
-const spendingCategories = [
-    { name: "Housing", percentage: 42, color: BrandColors.primary },
-    { name: "Food", percentage: 21, color: "#14b8a6" },
-    { name: "Transportation", percentage: 14, color: "#f59e0b" },
-    { name: "Entertainment", percentage: 12, color: "#8b5cf6" },
-    { name: "Other", percentage: 11, color: "#94a3b8" },
-];
-
-const monthlySpending = [
-    { month: "Apr", amount: 1620 },
-    { month: "May", amount: 1940 },
-    { month: "Jun", amount: 1780 },
-    { month: "Jul", amount: 2040 },
-    { month: "Aug", amount: 2310 },
-    { month: "Sep", amount: 2175 },
-];
+const chartColors = ["#2563eb", "#14b8a6", "#f59e0b", "#8b5cf6", "#ec4899", "#94a3b8"];
+const formatCurrency = (minor: number) => `${minor < 0 ? "-" : ""}$${Math.abs(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function DashboardScreen() {
     const isMounted = useRef(true);
     const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [message, setMessage] = useState("");
     const [recurring, setRecurring] = useState<RecurringTransaction[]>([]);
+    const [analytics, setAnalytics] = useState<FinanceAnalytics | null>(null);
+    const [analyticsLoading, setAnalyticsLoading] = useState(true);
+    const [analyticsError, setAnalyticsError] = useState("");
     const [recurringLoading, setRecurringLoading] = useState(true);
     const [recurringError, setRecurringError] = useState("");
     const [recurringModalVisible, setRecurringModalVisible] = useState(false);
@@ -90,10 +79,17 @@ export default function DashboardScreen() {
         return () => clearTimeout(timer);
     }, []);
 
-    useFocusEffect(useCallback(() => {
-        const timer = setTimeout(() => { void loadSummary(); }, 0);
+    async function loadAnalytics() {
+        setAnalyticsLoading(true); setAnalyticsError("");
+        try { setAnalytics(await getFinanceAnalytics()); }
+        catch (error) { setAnalyticsError(getApiErrorMessage(error, "Unable to load analytics.")); }
+        finally { setAnalyticsLoading(false); }
+    }
+
+    useEffect(() => {
+        const timer = setTimeout(() => { void loadAnalytics(); }, 0);
         return () => clearTimeout(timer);
-    }, [loadSummary]));
+    }, []);
 
     async function handleLogout() {
         if (isLoggingOut) return;
@@ -125,18 +121,18 @@ export default function DashboardScreen() {
 
                 <View style={styles.balanceCard}>
                     <Text style={styles.cardLabel}>Total Balance</Text>
-                    <Text style={styles.balance}>{summaryLoading ? "Loading…" : formatCurrency(summary?.total_balance_minor ?? 845200)}</Text>
+                    {analyticsLoading ? <ActivityIndicator color="#dbeafe" /> : <Text style={styles.balance}>{formatCurrency(analytics?.total_balance_minor ?? 0)}</Text>}
                 </View>
 
                 <View style={styles.monthlyCard}>
                     <View style={styles.monthHeader}>
-                        <Text style={styles.monthTitle}>{summary ? formatMonthTitle(summary.period_start) : "September"}</Text>
+                        <Text style={styles.monthTitle}>This month</Text>
                         <Text style={styles.monthCaption}>Monthly overview</Text>
                     </View>
-                    <SummaryRow label="Income" amount={formatCurrency(summary?.total_income_minor ?? 340000)} amountStyle={styles.incomeText} />
-                    <SummaryRow label="Expenses" amount={formatCurrency(summary?.total_expenses_minor ?? 217500)} amountStyle={styles.expenseText} />
+                    <SummaryRow label="Income" amount={formatCurrency(analytics?.total_income_minor ?? 0)} amountStyle={styles.incomeText} />
+                    <SummaryRow label="Expenses" amount={formatCurrency(analytics?.total_expenses_minor ?? 0)} amountStyle={styles.expenseText} />
                     <View style={styles.divider} />
-                    <SummaryRow label="Net" amount={formatCurrency(summary?.monthly_cash_flow_minor ?? 122500, true)} amountStyle={styles.netText} />
+                    <SummaryRow label="Net" amount={formatCurrency(analytics?.monthly_cash_flow_minor ?? 0)} amountStyle={styles.netText} />
                 </View>
 
                 {summaryError ? <Text style={styles.message}>{summaryError}</Text> : null}
@@ -144,17 +140,20 @@ export default function DashboardScreen() {
                 <View style={styles.chartCard} accessibilityLabel="Spending by category chart">
                     <View style={styles.chartHeader}>
                         <Text style={styles.chartTitle}>Spending by category</Text>
-                        <Text style={styles.chartCaption}>September expenses</Text>
+                        <Text style={styles.chartCaption}>Current month · {formatCurrency(analytics?.total_expenses_minor ?? 0)}</Text>
                     </View>
-                    {spendingCategoriesData.length === 0 ? <Text style={styles.emptyText}>No spending recorded this month.</Text> : spendingCategoriesData.map((category) => (
+                    {analyticsError ? <View><Text style={styles.message}>{analyticsError}</Text><Pressable onPress={() => void loadAnalytics()}><Text style={styles.linkText}>Retry</Text></Pressable></View> : null}
+                    {!analyticsLoading && !analyticsError && (analytics?.categories.length ?? 0) === 0 ? <Text style={styles.emptyText}>No expenses in this period yet.</Text> : null}
+                    {(analytics?.categories ?? []).map((category, index) => (
                         <View key={category.name} style={styles.categoryRow}>
                             <View style={styles.categoryLabelRow}>
-                                <View style={[styles.categoryDot, { backgroundColor: category.color }]} />
+                                <View style={[styles.categoryDot, { backgroundColor: chartColors[index % chartColors.length] }]} />
                                 <Text style={styles.categoryName}>{category.name}</Text>
-                                <Text style={styles.categoryPercentage}>{category.percentage}%</Text>
+                                <Text style={styles.categoryAmount}>{formatCurrency(category.total_minor)}</Text>
+                                <Text style={styles.categoryPercentage}>{category.percentage.toFixed(1)}%</Text>
                             </View>
                             <View style={styles.categoryTrack}>
-                                <View style={[styles.categoryBar, { backgroundColor: category.color, width: `${category.percentage}%` }]} />
+                                <View style={[styles.categoryBar, { backgroundColor: chartColors[index % chartColors.length], width: `${category.percentage}%` }]} />
                             </View>
                         </View>
                     ))}
@@ -163,19 +162,23 @@ export default function DashboardScreen() {
                 <View style={styles.chartCard} accessibilityLabel="Monthly spending trends chart">
                     <View style={styles.chartHeader}>
                         <Text style={styles.chartTitle}>Monthly spending trends</Text>
-                        <Text style={styles.chartCaption}>Total expenses</Text>
+                        <Text style={styles.chartCaption}>Last 6 months · expenses vs. income</Text>
                     </View>
                     <View style={styles.trendChart}>
-                    {monthlySpendingData.map((entry) => (
+                        {(analytics?.months ?? []).map((entry) => {
+                            const maxAmount = Math.max(...(analytics?.months ?? []).map((item) => Math.max(item.income_minor, item.expenses_minor)), 1);
+                            return (
                             <View key={entry.month} style={styles.trendColumn}>
-                                <Text style={styles.trendAmount}>{formatCompactCurrency(entry.amount)}</Text>
+                                <Text style={styles.trendAmount}>{formatCurrency(entry.expenses_minor)}</Text>
                                 <View style={styles.trendBarTrack}>
-                                <View style={[styles.trendBar, { height: `${Math.max(...monthlySpendingData.map((item) => item.amount), 1) ? (entry.amount / Math.max(...monthlySpendingData.map((item) => item.amount), 1)) * 100 : 0}%` }]} />
+                                    <View style={[styles.trendBar, { height: `${(entry.expenses_minor / maxAmount) * 100}%` }]} />
                                 </View>
-                                <Text style={styles.trendMonth}>{entry.month}</Text>
+                                <Text style={styles.trendMonth}>{entry.month.slice(5)}</Text>
                             </View>
-                        ))}
+                            );
+                        })}
                     </View>
+                    <Text style={styles.chartLegend}>Bars show expenses. Labels show the monthly expense total.</Text>
                 </View>
 
                 <View style={styles.recurringCard} accessibilityLabel="Recurring Transactions">
@@ -290,7 +293,8 @@ const styles = StyleSheet.create({
     categoryLabelRow: { alignItems: "center", flexDirection: "row", marginBottom: 7 },
     categoryDot: { borderRadius: 5, height: 10, marginRight: 8, width: 10 },
     categoryName: { color: "#475569", flex: 1, fontSize: 14 },
-    categoryPercentage: { color: "#0f172a", fontSize: 14, fontWeight: "700" },
+    categoryAmount: { color: "#475569", fontSize: 12, marginRight: 8 },
+    categoryPercentage: { color: "#0f172a", fontSize: 14, fontWeight: "700", minWidth: 42, textAlign: "right" },
     categoryTrack: { backgroundColor: "#e2e8f0", borderRadius: 4, height: 8, overflow: "hidden" },
     categoryBar: { borderRadius: 4, height: "100%" },
     trendChart: { alignItems: "flex-end", flexDirection: "row", height: 178, justifyContent: "space-between" },
@@ -299,6 +303,7 @@ const styles = StyleSheet.create({
     trendBarTrack: { alignItems: "center", backgroundColor: "#eff6ff", borderRadius: 6, height: 112, justifyContent: "flex-end", overflow: "hidden", width: 24 },
     trendBar: { backgroundColor: BrandColors.accent, borderRadius: 6, minHeight: 8, width: "100%" },
     trendMonth: { color: "#64748b", fontSize: 12, marginTop: 8 },
+    chartLegend: { color: "#94a3b8", fontSize: 12, marginTop: 14 },
     recurringCard: { backgroundColor: "#ffffff", borderColor: "#e2e8f0", borderRadius: 16, borderWidth: 1, marginTop: 20, padding: 20 },
     recurringRow: { alignItems: "center", borderBottomColor: "#f1f5f9", borderBottomWidth: 1, flexDirection: "row", paddingVertical: 12 },
     recurringInfo: { flex: 1 },

@@ -512,6 +512,72 @@ export type RecurringTransaction = {
   currency: string;
 };
 
+export type AccountBalance = {
+  account_id: number;
+  account_name: string;
+  balance_minor: number;
+};
+
+export type CategoryReportRow = {
+  category_id: number | null;
+  category_name: string;
+  total_minor: number;
+  percentage: number;
+};
+
+export type MonthlyReportRow = {
+  month: string;
+  income_minor: number;
+  expenses_minor: number;
+  net_cash_flow_minor: number;
+};
+
+export type FinanceAnalytics = {
+  total_balance_minor: number;
+  total_income_minor: number;
+  total_expenses_minor: number;
+  monthly_cash_flow_minor: number;
+  account_balances: AccountBalance[];
+  categories: CategoryReportRow[];
+  months: MonthlyReportRow[];
+};
+
+function assertObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) {
+    throw new ApiError('The service returned an invalid response. Please try again.', 'invalid_response', { retryable: false });
+  }
+  return value as Record<string, unknown>;
+}
+
+export async function getFinanceAnalytics(): Promise<FinanceAnalytics> {
+  const now = new Date();
+  const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const rangeStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+  const iso = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+  const range = `start=${iso(rangeStart)}&end=${iso(new Date(now.getFullYear(), now.getMonth() + 1, 0))}`;
+  const currentRange = `start=${iso(currentMonthStart)}&end=${iso(new Date(now.getFullYear(), now.getMonth() + 1, 0))}`;
+  const [summaryResponse, categoryResponse, monthlyResponse] = await Promise.all([
+    authenticatedGet('/summary/current-month/'),
+    authenticatedGet(`/reports/categories/?${currentRange}`),
+    authenticatedGet(`/reports/monthly/?${range}`),
+  ]);
+  const summary = assertObject(await summaryResponse.json());
+  const categoryReport = assertObject(await categoryResponse.json());
+  const monthlyReport = assertObject(await monthlyResponse.json());
+  if (!Array.isArray(summary.account_balances) || !Array.isArray(categoryReport.categories) || !Array.isArray(monthlyReport.months)) {
+    throw new ApiError('The service returned an invalid response. Please try again.', 'invalid_response', { retryable: false });
+  }
+  return {
+    total_balance_minor: Number(summary.total_balance_minor) || 0,
+    total_income_minor: Number(summary.total_income_minor) || 0,
+    total_expenses_minor: Number(summary.total_expenses_minor) || 0,
+    monthly_cash_flow_minor: Number(summary.monthly_cash_flow_minor) || 0,
+    account_balances: summary.account_balances as AccountBalance[],
+    categories: categoryReport.categories as CategoryReportRow[],
+    months: monthlyReport.months as MonthlyReportRow[],
+  };
+}
+
 export async function getRecurringTransactions(includeInactive = false): Promise<RecurringTransaction[]> {
   const response = await authenticatedGet(`/recurring-transactions/?active=${includeInactive ? 'all' : 'true'}`);
   const rows: unknown = await response.json();
