@@ -1,11 +1,10 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,10 +13,12 @@ import {
   Alert,
 } from 'react-native';
 
-import { Spacing } from '@/constants/theme';
+import { BrandColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, validatePositiveDollarAmount } from '@/services/validation';
-import { addGoal, deleteGoal, getGoals, subscribeToGoals, type SavingsGoal } from '@/services/goal-store';
+import { createPersistedGoal, deletePersistedGoal, getGoals, loadGoals, subscribeToGoals, type SavingsGoal } from '@/services/goal-store';
+import { getApiErrorMessage } from '@/services/api';
+import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
 
 const formatCurrency = (amount: number) => formatMinorUnitsAsDollars(amount);
 
@@ -31,17 +32,22 @@ export default function GoalsScreen() {
   const [deadline, setDeadline] = useState('');
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    void loadGoals().catch((loadError) => setError(getApiErrorMessage(loadError, 'Unable to load savings goals.')));
+  }, []);
+
   const totals = useMemo(() => {
     const savedAmount = goals.reduce((total, goal) => total + goal.saved, 0);
     const targetAmount = goals.reduce((total, goal) => total + goal.target, 0);
     return { saved: savedAmount, target: targetAmount, percent: targetAmount ? Math.round((savedAmount / targetAmount) * 100) : 0 };
   }, [goals]);
+  const isOverBudget = goals.some((goal) => goal.saved > goal.target);
 
   const openModal = () => {
     setName(''); setTarget(''); setSaved(''); setDeadline(''); setError(''); setIsModalVisible(true);
   };
   const closeModal = () => { Keyboard.dismiss(); setIsModalVisible(false); };
-  const createGoal = () => {
+  const createGoal = async () => {
     const trimmedName = name.trim();
     const targetAmount = parseDollarAmountToMinorUnits(target);
     const savedAmount = saved.trim() ? parseDollarAmountToMinorUnits(saved, true) : 0;
@@ -49,26 +55,27 @@ export default function GoalsScreen() {
       setError(validatePositiveDollarAmount(target, 'Target amount') ?? 'Enter a valid saved amount up to the target.');
       return;
     }
-    addGoal({
-      id: `${trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
-      name: trimmedName, saved: savedAmount, target: targetAmount, deadline: deadline.trim() || 'No deadline', color: '#4D9DE0', icon: trimmedName.slice(0, 2).toUpperCase(),
-    });
-    closeModal();
+    try {
+      await createPersistedGoal({ name: trimmedName, saved: savedAmount, target: targetAmount, deadline: deadline.trim() });
+      closeModal();
+    } catch (createError) {
+      setError(getApiErrorMessage(createError, 'Unable to create savings goal.'));
+    }
   };
 
   const confirmDeleteGoal = (goal: SavingsGoal) => {
     Alert.alert('Delete savings goal?', `Remove “${goal.name}” and its progress?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => deleteGoal(goal.id) },
+      { text: 'Delete', style: 'destructive', onPress: () => void deletePersistedGoal(goal).catch((deleteError) => setError(getApiErrorMessage(deleteError, 'Unable to delete savings goal.'))) },
     ]);
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+    <AndroidScreenSafeArea style={[styles.safeArea, { backgroundColor: theme.background }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <View><Text style={[styles.eyebrow, { color: theme.textSecondary }]}>YOUR PLAN</Text><Text style={[styles.title, { color: theme.text }]}>Savings goals</Text></View>
-          <View style={styles.headerBadge}><Text style={styles.headerBadgeText}>On track</Text></View>
+          <Text style={[styles.title, { color: theme.text }]}>Savings goals</Text>
+          <View style={[styles.headerBadge, isOverBudget && { backgroundColor: '#FDE2E2' }]}><Text style={[styles.headerBadgeText, isOverBudget && { color: '#B42318' }]}>{isOverBudget ? 'Not on track' : 'On track'}</Text></View>
         </View>
         <Text style={[styles.intro, { color: theme.textSecondary }]}>Give your money a destination and make steady progress toward what matters.</Text>
         <View style={styles.summaryCard}>
@@ -76,13 +83,13 @@ export default function GoalsScreen() {
           <View style={styles.summaryTrack}><View style={[styles.summaryFill, { width: `${Math.min(totals.percent, 100)}%` }]} /></View>
           <View style={styles.summaryFooter}><Text style={styles.summaryCaption}>of {formatCurrency(totals.target)} total target</Text><Text style={styles.summaryCaption}>{goals.length} goals</Text></View>
         </View>
-        <View style={styles.sectionHeader}><View><Text style={[styles.sectionTitle, { color: theme.text }]}>Your goals</Text><Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>Small deposits add up</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Add savings goal" onPress={openModal} style={styles.addButton}><Text style={styles.addButtonText}>+ Add goal</Text></Pressable></View>
+        <View style={styles.sectionHeader}><View><Text style={[styles.sectionTitle, { color: theme.text }]}>Your goals</Text><Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>Small deposits add up</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Add savings goal" onPress={openModal} style={[styles.addButton, { backgroundColor: BrandColors.primary }]}><Text style={styles.addButtonText}>+ Add goal</Text></Pressable></View>
         <View style={styles.goalList}>
           {goals.map((goal) => {
             const percent = Math.round((goal.saved / goal.target) * 100);
             return <View key={goal.id} style={[styles.goalCard, { backgroundColor: theme.backgroundElement }]}>
               <View style={styles.goalTopRow}><View style={styles.goalNameRow}><View style={[styles.iconBubble, { backgroundColor: `${goal.color}22` }]}><Text style={[styles.goalIcon, { color: goal.color }]}>{goal.icon}</Text></View><View><Text style={[styles.goalName, { color: theme.text }]}>{goal.name}</Text><Text style={[styles.goalDeadline, { color: theme.textSecondary }]}>Target {goal.deadline}</Text></View></View><View style={styles.goalAmount}><Text style={[styles.savedAmount, { color: theme.text }]}>{formatCurrency(goal.saved)}</Text><Text style={[styles.targetAmount, { color: theme.textSecondary }]}>of {formatCurrency(goal.target)}</Text></View></View>
-              <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(percent, 100)}%`, backgroundColor: goal.color }]} /></View>
+              <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.min(percent, 100)}%`, backgroundColor: goal.saved >= goal.target ? '#16A34A' : goal.color }]} /></View>
               <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${goal.name}`} onPress={() => confirmDeleteGoal(goal)} style={styles.deleteButton}><Text style={styles.deleteButtonText}>Delete goal</Text></Pressable>
               <Text style={[styles.progressCaption, { color: theme.textSecondary }]}>{percent}% complete · {formatCurrency(Math.max(goal.target - goal.saved, 0))} to go</Text>
             </View>;
@@ -99,11 +106,11 @@ export default function GoalsScreen() {
             <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Target date <Text style={styles.optionalText}>(optional)</Text></Text>
             <TextInput style={[styles.input, { color: theme.text, borderColor: theme.backgroundSelected }]} placeholder="e.g. Dec 2026" placeholderTextColor={theme.textSecondary} value={deadline} onChangeText={setDeadline} />
             {error ? <Text style={styles.formError}>{error}</Text> : null}
-            <Pressable accessibilityRole="button" onPress={createGoal} style={styles.saveButton}><Text style={styles.saveButtonText}>Create goal</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={createGoal} style={[styles.saveButton, { backgroundColor: BrandColors.accent }]}><Text style={styles.saveButtonText}>Create goal</Text></Pressable>
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </SafeAreaView>
+    </AndroidScreenSafeArea>
   );
 }
 

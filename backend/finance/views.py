@@ -1,12 +1,13 @@
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 import re
 import csv
 from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404
 
 from django.http import JsonResponse
 from django.utils import timezone
-from django.db import connection
+from django.db import connection, transaction as db_transaction
 from django.db.models import Q, IntegerField, Sum, Value
 from django.db.models.functions import Coalesce
 from rest_framework import permissions, serializers, status, viewsets
@@ -14,9 +15,9 @@ from rest_framework.decorators import action, api_view, permission_classes, pars
 from rest_framework.response import Response
 from rest_framework.parsers import FormParser, MultiPartParser
 
-from .models import Account, Budget, Category, Goal, RecurringTransaction, Transaction
+from .models import Account, Budget, Category, Goal, GoalContribution, RecurringTransaction, Transaction
 from .permissions import IsOwner
-from .serializers import AccountSerializer, BudgetSerializer, CategorySerializer, GoalSerializer, RecurringTransactionSerializer, TransactionSerializer, UserSerializer
+from .serializers import AccountSerializer, BalanceAdjustmentSerializer, BudgetSerializer, CategorySerializer, GoalContributionSerializer, GoalSerializer, RecurringTransactionSerializer, SetBalanceSerializer, TransactionSerializer, UserSerializer
 from .services import account_balance_minor, advance_recurring_transaction, budget_performance_report, budget_spent_minor, budget_spent_minor_for_period, category_report, \
         cash_flow_report, financial_summary, goal_progress, monthly_report, import_transactions as import_transactions_service
 
@@ -48,6 +49,55 @@ class AccountViewSet(OwnedModelViewSet):
         response = super().retrieve(request, *args, **kwargs)
         response.data["balance_minor"] = account_balance_minor(self.get_object())
         return response
+
+    @action(detail=True, methods=["post"], url_path="adjust-balance")
+    def adjust_balance(self, request, *args, **kwargs):
+        account = self.get_object()
+        adjustment = BalanceAdjustmentSerializer(data=request.data, context={"request": request, "account": account})
+        adjustment.is_valid(raise_exception=True)
+        Transaction.objects.create(
+            owner=request.user,
+            account=account,
+            transaction_type=Transaction.TransactionType.ADJUSTMENT,
+            adjustment_direction=adjustment.validated_data["adjustment_direction"],
+            amount_minor=adjustment.validated_data["amount_minor"],
+            currency=account.currency,
+            occurred_on=adjustment.validated_data["occurred_on"],
+            merchant="Balance adjustment",
+        )
+        return Response(AccountSerializer(account, context={"request": request}).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="set-balance")
+    def set_balance(self, request, *args, **kwargs):
+        with db_transaction.atomic():
+            account = get_object_or_404(
+                Account.objects.select_for_update(),
+                id=self.kwargs["pk"],
+                owner=request.user,
+            )
+            target = SetBalanceSerializer(
+                data=request.data,
+                context={"request": request, "account": account},
+            )
+            target.is_valid(raise_exception=True)
+            current = account_balance_minor(account)
+            difference = target.validated_data["target_balance_minor"] - current
+            if difference:
+                Transaction.objects.create(
+                    owner=request.user,
+                    account=account,
+                    transaction_type=Transaction.TransactionType.ADJUSTMENT,
+                    adjustment_direction=(
+                        Transaction.AdjustmentDirection.INCREASE
+                        if difference > 0
+                        else Transaction.AdjustmentDirection.DECREASE
+                    ),
+                    amount_minor=abs(difference),
+                    currency=account.currency,
+                    occurred_on=target.validated_data["occurred_on"],
+                    merchant="Balance adjustment",
+                )
+        return Response(AccountSerializer(account, context={"request": request}).data, status=status.HTTP_200_OK)
 
 
 class CategoryViewSet(OwnedModelViewSet):
@@ -154,6 +204,28 @@ class BudgetViewSet(OwnedModelViewSet):
         data["remaining_minor"] = budget.amount_minor - data["spent_minor"]
         return Response(data)
 
+    @action(detail=True, methods=["post"], url_path="delete-future")
+    def delete_future(self, request, pk=None):
+        budget = self.get_object()
+        try:
+            from_date = date.fromisoformat(request.data["from_date"])
+        except (KeyError, TypeError, ValueError):
+            return Response({"detail": "from_date must use YYYY-MM-DD format."}, status=status.HTTP_400_BAD_REQUEST)
+        if from_date < budget.period_start:
+            from_date = budget.period_start
+        matches = Budget.objects.filter(
+            owner=request.user,
+            category=budget.category,
+            name=budget.name,
+        )
+        for item in matches:
+            if item.period_start >= from_date:
+                item.delete()
+            elif item.period_end >= from_date:
+                item.period_end = from_date - timedelta(days=1)
+                item.save(update_fields=["period_end", "updated_at"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class RecurringTransactionViewSet(OwnedModelViewSet):
     queryset = RecurringTransaction.objects.all()
@@ -214,6 +286,30 @@ class GoalViewSet(OwnedModelViewSet):
         self.perform_update(serializer)
         return Response(self._response_data(self.get_queryset().get(pk=instance.pk)))
 
+    @action(detail=True, methods=["get", "post"], url_path="contributions")
+    def contributions(self, request, pk=None):
+        goal = self.get_object()
+        if request.method == "GET":
+            rows = goal.contributions.order_by("-contributed_on", "-created_at")
+            return Response(GoalContributionSerializer(rows, many=True).data)
+
+        serializer = GoalContributionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        contribution = serializer.save(goal=goal)
+        return Response({
+            "contribution": GoalContributionSerializer(contribution).data,
+            "goal": self._response_data(self.get_queryset().get(pk=goal.pk)),
+        }, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["delete"], url_path=r"contributions/(?P<contribution_id>[^/.]+)")
+    def delete_contribution(self, request, pk=None, contribution_id=None):
+        goal = self.get_object()
+        contribution = goal.contributions.filter(pk=contribution_id).first()
+        if contribution is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        contribution.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 def _month_bounds(month: date) -> tuple[date, date]:
     return month.replace(day=1), month.replace(day=monthrange(month.year, month.month)[1])
@@ -245,6 +341,55 @@ def _budget_period_response(user, period_start: date, period_end: date) -> dict:
 def current_budgets(request):
     period_start, period_end = _month_bounds(timezone.localdate())
     return Response(_budget_period_response(request.user, period_start, period_end))
+
+
+@api_view(["GET"])
+def budget_window(request):
+    current = timezone.localdate().replace(day=1)
+    first_month_index = current.month - 1 - 12
+    first_month = date(current.year + first_month_index // 12, first_month_index % 12 + 1, 1)
+    last_month_index = current.month - 1 + 12
+    last_month = date(current.year + last_month_index // 12, last_month_index % 12 + 1, 1)
+    _, window_end = _month_bounds(last_month)
+    budgets = list(Budget.objects.filter(
+        owner=request.user,
+        period_start__lte=window_end,
+        period_end__gte=first_month,
+    ).select_related("category"))
+    expenses = list(Transaction.objects.filter(
+        owner=request.user,
+        transaction_type=Transaction.TransactionType.EXPENSE,
+        occurred_on__gte=first_month,
+        occurred_on__lte=window_end,
+    ).values("category_id", "occurred_on", "amount_minor"))
+    months = []
+    for offset in range(-12, 13):
+        month_index = current.month - 1 + offset
+        month = date(current.year + month_index // 12, month_index % 12 + 1, 1)
+        period_start, period_end = _month_bounds(month)
+        serialized = []
+        for budget in budgets:
+            if budget.period_start > period_end or budget.period_end < period_start:
+                continue
+            spent = sum(
+                row["amount_minor"]
+                for row in expenses
+                if row["category_id"] == budget.category_id
+                and max(budget.period_start, period_start) <= row["occurred_on"] <= min(budget.period_end, period_end)
+            )
+            data = BudgetSerializer(budget).data
+            data["spent_minor"] = spent
+            data["remaining_minor"] = budget.amount_minor - spent
+            serialized.append(data)
+        months.append({
+            "period_start": period_start,
+            "period_end": period_end,
+            "budgets": serialized,
+            "total_budget_minor": sum(item["amount_minor"] for item in serialized),
+            "total_spent_minor": sum(item["spent_minor"] for item in serialized),
+            "total_remaining_minor": sum(item["remaining_minor"] for item in serialized),
+        })
+    return Response({"months": months})
 
 
 @api_view(["GET"])

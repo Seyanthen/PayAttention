@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   Keyboard,
@@ -6,34 +6,27 @@ import {
   Modal,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  ActivityIndicator,
 } from 'react-native';
 import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, required, validatePositiveDollarAmount } from '@/services/validation';
-
-type Account = {
-  id: number;
-  name: string;
-  type: string;
-  balance: number;
-  last4: string;
-};
-
-const initialAccounts: Account[] = [
-  { id: 1, name: 'Checking Account', type: 'Checking', balance: 425075, last4: '1842' },
-  { id: 2, name: 'Savings Account', type: 'Savings', balance: 630000, last4: '9077' },
-  { id: 3, name: 'Credit Card', type: 'Credit', balance: -24820, last4: '3319' },
-];
+import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
+import { ApiAccount, createAccount, deleteAccount as deleteAccountRequest, getAccounts, getApiErrorMessage, setAccountBalance, updateAccount } from '@/services/api';
+import { addAccount, getAccounts as getSharedAccounts, removeAccount, replaceAccount, replaceAccounts, subscribeToAccounts, type SharedAccount } from '@/services/account-store';
+import { BrandColors } from '@/constants/theme';
 
 type ModalMode = 'details' | 'edit' | 'add';
 
 export default function AccountsScreen() {
-  const [accounts, setAccounts] = useState(initialAccounts);
-  const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
+  const accounts = useSyncExternalStore(subscribeToAccounts, getSharedAccounts, getSharedAccounts);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const isMounted = useRef(true);
+  const [selectedAccount, setSelectedAccount] = useState<SharedAccount | null>(null);
   const [modalMode, setModalMode] = useState<ModalMode>('details');
   const [name, setName] = useState('');
   const [type, setType] = useState('Checking');
@@ -41,12 +34,34 @@ export default function AccountsScreen() {
   const [balanceIsNegative, setBalanceIsNegative] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ name?: string; balance?: string }>({});
 
-  const openDetails = (account: Account) => {
+  useEffect(() => () => {
+    isMounted.current = false;
+  }, []);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const rows = await getAccounts();
+        if (!isMounted.current) return;
+        // A successful server response is authoritative. Replace any persisted
+        // local snapshot so cached balances cannot override backend balances.
+        replaceAccounts(rows.filter((row) => !row.is_archived).map(accountFromApi));
+      } catch (error) {
+        // Keep the existing hard-coded accounts available for testing bypass and offline use.
+        if (isMounted.current) setLoadError(getApiErrorMessage(error, 'Unable to load accounts.'));
+      } finally {
+        if (isMounted.current) setIsLoading(false);
+      }
+    };
+    void load();
+  }, []);
+
+  const openDetails = (account: SharedAccount) => {
     setSelectedAccount(account);
     setModalMode('details');
   };
 
-  const openEdit = (account: Account) => {
+  const openEdit = (account: SharedAccount) => {
     setSelectedAccount(account);
     setName(account.name);
     setType(account.type);
@@ -83,18 +98,21 @@ export default function AccountsScreen() {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: () => {
-            setAccounts((currentAccounts) =>
-              currentAccounts.filter((account) => account.id !== selectedAccount.id),
-            );
-            closeModal();
+          onPress: async () => {
+            try {
+              if (selectedAccount.persisted) await deleteAccountRequest(selectedAccount.id);
+              removeAccount(selectedAccount.id);
+              closeModal();
+            } catch (error) {
+              Alert.alert('Unable to delete account', getApiErrorMessage(error));
+            }
           },
         },
       ],
     );
   };
 
-  const saveAccount = () => {
+  const saveAccount = async () => {
     const nextErrors = {
       name: required(name, 'Account name'),
       balance: validatePositiveDollarAmount(balance, 'Balance'),
@@ -108,28 +126,39 @@ export default function AccountsScreen() {
     if (absoluteBalance === undefined) return;
     const parsedBalance = balanceIsNegative ? -absoluteBalance : absoluteBalance;
 
-    if (modalMode === 'edit' && selectedAccount) {
-      setAccounts((currentAccounts) =>
-        currentAccounts.map((account) =>
-          account.id === selectedAccount.id
-            ? { ...account, name: name || account.name, type, balance: parsedBalance }
-            : account,
-        ),
-      );
-    } else {
-      setAccounts((currentAccounts) => [
-        ...currentAccounts,
-        { id: Date.now(), name: name || 'New Account', type, balance: parsedBalance, last4: '0000' },
-      ]);
-    }
+    const payload = {
+      name: name.trim() || 'New Account',
+      account_type: accountTypeForApi(type),
+    } as const;
 
-    closeModal();
+    try {
+      if (modalMode === 'edit' && selectedAccount) {
+        if (!selectedAccount.persisted) {
+          replaceAccount({ ...selectedAccount, name: payload.name, type, balance: parsedBalance });
+          closeModal();
+          return;
+        }
+
+        await updateAccount(selectedAccount.id, payload);
+        const saved = await setAccountBalance(selectedAccount.id, {
+          target_balance_minor: parsedBalance,
+          occurred_on: new Date().toISOString().slice(0, 10),
+        });
+        replaceAccount(accountFromApi(saved));
+      } else {
+        const saved = await createAccount({ ...payload, opening_balance_minor: parsedBalance });
+        addAccount(accountFromApi(saved));
+      }
+      closeModal();
+    } catch (error) {
+      Alert.alert('Unable to save account', getApiErrorMessage(error));
+    }
   };
 
   const modalTitle = modalMode === 'add' ? 'Add Account' : modalMode === 'edit' ? 'Edit Account' : 'Account Details';
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <AndroidScreenSafeArea style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.header}>
           <View>
@@ -141,6 +170,8 @@ export default function AccountsScreen() {
           </Pressable>
         </View>
 
+        {isLoading ? <ActivityIndicator color="#2563eb" /> : null}
+        {loadError ? <Text style={styles.loadError}>{loadError}</Text> : null}
         {accounts.map((account) => (
           <Pressable
             key={account.id}
@@ -232,6 +263,7 @@ export default function AccountsScreen() {
                 </View>
 
                 <Text style={styles.inputLabel}>Current balance in US dollars</Text>
+                {modalMode === 'edit' ? <Text style={styles.balanceHint}>Changes are recorded as a balance adjustment.</Text> : null}
                 <TextInput
                   style={styles.input}
                   value={balance}
@@ -271,12 +303,32 @@ export default function AccountsScreen() {
           </KeyboardAvoidingView>
         </View>
       </Modal>
-    </SafeAreaView>
+    </AndroidScreenSafeArea>
   );
 }
 
 function formatCurrency(value: number) {
   return `${value < 0 ? '-' : ''}${formatMinorUnitsAsDollars(Math.abs(value))}`;
+}
+
+function accountFromApi(account: ApiAccount): SharedAccount {
+  return {
+    id: account.id,
+    name: account.name,
+    type: accountTypeFromApi(account.account_type),
+    balance: account.balance_minor ?? account.opening_balance_minor,
+    last4: '0000',
+    persisted: true,
+  };
+}
+
+function accountTypeFromApi(type: ApiAccount['account_type']): string {
+  return type === 'cash' ? 'Cash' : type[0].toUpperCase() + type.slice(1);
+}
+
+function accountTypeForApi(type: string): ApiAccount['account_type'] {
+  const normalized = type.toLowerCase();
+  return normalized === 'checking' || normalized === 'savings' || normalized === 'credit' ? normalized : 'other';
 }
 
 const styles = StyleSheet.create({
@@ -285,7 +337,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 },
   title: { fontSize: 32, fontWeight: 'bold', color: '#0f172a' },
   subtitle: { marginTop: 4, color: '#64748b' },
-  addButton: { backgroundColor: '#2563eb', paddingHorizontal: 16, paddingVertical: 11, borderRadius: 8 },
+  addButton: { backgroundColor: BrandColors.primary, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 8 },
   addButtonText: { color: '#fff', fontWeight: 'bold' },
   accountCard: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: '#e2e8f0' },
   pressed: { opacity: 0.7 },
@@ -296,7 +348,7 @@ const styles = StyleSheet.create({
   balance: { color: '#15803d', fontSize: 16, fontWeight: 'bold' },
   negativeBalance: { color: '#dc2626' },
   editButton: { paddingHorizontal: 10, paddingVertical: 5 },
-  editButtonText: { color: '#2563eb', fontWeight: '600' },
+  editButtonText: { color: BrandColors.primary, fontWeight: '600' },
   hint: { textAlign: 'center', color: '#64748b', marginTop: 16 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 23, 42, 0.45)' },
   keyboardContainer: { width: '100%' },
@@ -305,11 +357,12 @@ const styles = StyleSheet.create({
   modalHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   modalTitle: { fontSize: 24, fontWeight: 'bold', color: '#0f172a' },
   doneText: { color: '#15803d', fontWeight: '700' },
-  closeText: { color: '#2563eb', fontWeight: '600' },
+  closeText: { color: BrandColors.primary, fontWeight: '600' },
   detailLabel: { color: '#64748b', marginTop: 12, marginBottom: 4 },
   detailValue: { color: '#0f172a', fontSize: 17 },
   detailBalance: { color: '#15803d', fontSize: 28, fontWeight: 'bold', marginBottom: 24 },
   inputLabel: { color: '#334155', fontWeight: '600', marginBottom: 6, marginTop: 12 },
+  balanceHint: { color: '#64748b', fontSize: 12, marginBottom: 6 },
   input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, color: '#0f172a' },
   signButton: { alignSelf: 'flex-start', borderWidth: 1, borderColor: '#94a3b8', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, marginTop: 10 },
   negativeSignButton: { backgroundColor: '#fee2e2', borderColor: '#dc2626' },
@@ -317,12 +370,13 @@ const styles = StyleSheet.create({
   negativeSignButtonText: { color: '#b91c1c' },
   typeOptions: { flexDirection: 'row', gap: 8 },
   typeButton: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 12 },
-  selectedTypeButton: { backgroundColor: '#dbeafe', borderColor: '#2563eb' },
+  selectedTypeButton: { backgroundColor: '#E8F1FF', borderColor: BrandColors.primary },
   typeButtonText: { color: '#475569' },
-  selectedTypeButtonText: { color: '#1d4ed8', fontWeight: '600' },
-  primaryButton: { backgroundColor: '#2563eb', borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 24 },
+  selectedTypeButtonText: { color: BrandColors.primary, fontWeight: '600' },
+  primaryButton: { backgroundColor: BrandColors.primary, borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 24 },
   primaryButtonText: { color: '#fff', fontWeight: 'bold' },
   deleteButton: { borderWidth: 1, borderColor: '#dc2626', borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 12 },
   deleteButtonText: { color: '#dc2626', fontWeight: 'bold' },
   fieldError: { color: '#b91c1c', marginTop: 4 },
+  loadError: { color: '#b45309', marginBottom: 12 },
 });

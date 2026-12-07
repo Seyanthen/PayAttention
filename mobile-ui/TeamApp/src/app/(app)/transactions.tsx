@@ -6,7 +6,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  SafeAreaView,
   Share,
   ScrollView,
   StyleSheet,
@@ -16,24 +15,18 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { authenticatedFetch, authenticatedGet, getApiErrorMessage } from '@/services/api';
+import { authenticatedFetch, authenticatedGet, createTransaction, getAccounts as getApiAccounts, getApiErrorMessage, type ApiAccount, type ApiTransaction as ApiTransactionResponse } from '@/services/api';
+import { isMockAuthenticated } from '@/services/auth';
 import { parseDollarAmountToMinorUnits, validateTransaction, validateTransactionFilters, type ValidationErrors } from '@/services/validation';
-import { addGoalContribution, getGoals, subscribeToGoals } from '@/services/goal-store';
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/services/transaction-categories';
+import { addGoalContribution, getGoals, removeGoalContribution, subscribeToGoals } from '@/services/goal-store';
 import { addLocalTransaction, getLocalTransactions, removeLocalTransaction } from '@/services/transaction-store';
 import type { Transaction, TransactionKind } from '@/services/transaction-types';
+import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
+import { addBudgetSpent, getBudgets, getCurrentBudgetMonth, subscribeToBudgets } from '@/services/budget-store';
+import { adjustAccountBalance, getAccounts as getSharedAccounts, replaceAccounts, subscribeToAccounts } from '@/services/account-store';
+import { BrandColors } from '@/constants/theme';
 
-type ApiTransaction = {
-  id: number;
-  account: number;
-  category: number | null;
-  transaction_type: TransactionKind;
-  amount_minor: number;
-  occurred_on: string;
-  merchant: string;
-  note: string;
-  created_at?: string;
-};
+type ApiTransaction = ApiTransactionResponse;
 
 type Lookup = { id: number; name: string; category_type?: 'expense' | 'income' };
 
@@ -53,9 +46,11 @@ const initialTransactions: Transaction[] = [];
 export default function TransactionsScreen() {
   const isMounted = useRef(true);
   const goals = useSyncExternalStore(subscribeToGoals, getGoals, getGoals);
+  const budgets = useSyncExternalStore(subscribeToBudgets, getBudgets, getBudgets);
+  const sharedAccounts = useSyncExternalStore(subscribeToAccounts, getSharedAccounts, getSharedAccounts);
   const [transactions, setTransactions] = useState(initialTransactions);
   const [accounts, setAccounts] = useState<Lookup[]>([]);
-  const [lookupCategories, setLookupCategories] = useState<Lookup[]>([]);
+  const [categories, setCategories] = useState<Lookup[]>([]);
   const [filters, setFilters] = useState<TransactionFilters>({ search: '', account: '', category: '', transactionType: '', startDate: '', endDate: '', minAmountDollars: '', maxAmountDollars: '' });
   const [filterErrors, setFilterErrors] = useState<ValidationErrors>({});
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -70,12 +65,13 @@ export default function TransactionsScreen() {
   const [merchant, setMerchant] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('Other');
-  const [account, setAccount] = useState('Checking Account');
+  const [account, setAccount] = useState('');
   const [kind, setKind] = useState<TransactionKind>('expense');
   const [date, setDate] = useState(formatToday());
   const [notes, setNotes] = useState('');
   const [transferAccount, setTransferAccount] = useState('');
   const [fieldErrors, setFieldErrors] = useState<ValidationErrors>({});
+  const [isSavingTransaction, setIsSavingTransaction] = useState(false);
 
   useEffect(() => () => {
     isMounted.current = false;
@@ -93,6 +89,7 @@ export default function TransactionsScreen() {
       timestamp: row.created_at ?? row.occurred_on,
       notes: row.note,
       kind: row.transaction_type,
+      adjustmentDirection: row.adjustment_direction ?? undefined,
     };
   }
 
@@ -131,13 +128,17 @@ export default function TransactionsScreen() {
         throw new Error('Invalid transaction response.');
       }
       if (!isMounted.current) return;
-      const typedAccounts = accountRows as Lookup[];
+      const typedApiAccounts = accountRows as ApiAccount[];
+      const typedAccounts = typedApiAccounts as Lookup[];
       const typedCategories = categoryRows as Lookup[];
       setAccounts(typedAccounts);
-      setLookupCategories(typedCategories);
+      setCategories(typedCategories);
+      replaceAccounts(typedApiAccounts.filter((row) => !row.is_archived).map(sharedAccountFromApi));
       const serverTransactions = (transactionRows as ApiTransaction[]).map((row) => transactionFromApi(row, typedAccounts, typedCategories));
       setTransactions((current) => {
-        const matchingLocalTransactions = getLocalTransactions().filter((transaction) => matchesFilters(transaction, nextFilters));
+        const matchingLocalTransactions = isMockAuthenticated()
+          ? getLocalTransactions().filter((transaction) => matchesFilters(transaction, nextFilters))
+          : [];
         const merged = sortTransactions([...serverTransactions, ...matchingLocalTransactions]);
         if (nextFilters.transactionType === 'goal' || (nextFilters.category && !/^\d+$/.test(nextFilters.category))) return merged.filter((transaction) => matchesFilters(transaction, nextFilters));
         if (nextFilters.transactionType) return sortTransactions(serverTransactions);
@@ -178,20 +179,25 @@ export default function TransactionsScreen() {
   const totals = useMemo(() => transactions.reduce(
     (summary, transaction) => {
       if (transaction.kind === 'income') summary.income += transaction.amount;
-      else summary.expenses += transaction.amount;
+      else if (transaction.kind === 'expense') summary.expenses += transaction.amount;
       return summary;
     },
     { income: 0, expenses: 0 },
   ), [transactions]);
 
+  const budgetCategoryOptions = useMemo(() => Object.values(budgets).flat().reduce<{ id: string; name: string }[]>((options, budget) => {
+    if (!options.some((option) => option.name.toLowerCase() === budget.name.toLowerCase())) options.push({ id: budget.name, name: budget.name });
+    return options;
+  }, []), [budgets]);
+
   const addCategoryOptions = useMemo(() => {
     if (kind === 'goal') return goals.map((goal) => ({ id: goal.id, name: goal.name }));
-    const categoriesForType = kind === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-    return categoriesForType.map((name) => ({ id: name, name }));
-  }, [goals, kind]);
+    return kind === 'income' ? [{ id: 'Other', name: 'Other' }] : [...budgetCategoryOptions, { id: 'Other', name: 'Other' }];
+  }, [budgetCategoryOptions, goals, kind]);
+  const accountOptions = sharedAccounts.map((item) => item.name);
 
   const openAdd = () => {
-    setMerchant(''); setAmount(''); setCategory('Other'); setAccount('Checking Account'); setKind('expense'); setDate(formatToday()); setNotes(''); setTransferAccount(''); setFieldErrors({}); setIsAddVisible(true);
+    setMerchant(''); setAmount(''); setCategory('Other'); setAccount(''); setKind('expense'); setDate(formatToday()); setNotes(''); setTransferAccount(''); setFieldErrors({}); setIsAddVisible(true);
   };
 
   const closeModal = () => {
@@ -202,34 +208,96 @@ export default function TransactionsScreen() {
     setIsHistoryVisible(false);
   };
 
-  const saveTransaction = () => {
-    const nextErrors = validateTransaction({
+  const saveTransaction = async () => {
+    if (isSavingTransaction) return;
+    setIsSavingTransaction(true);
+
+    try {
+      const nextErrors = validateTransaction({
       merchant,
       amountDollars: amount,
       date,
-      transactionType: kind,
+      transactionType: kind === 'adjustment' ? 'expense' : kind,
       categoryType: kind === 'income' ? 'income' : kind === 'expense' ? 'expense' : undefined,
       account,
       transferAccount,
-    });
-    if (Object.keys(nextErrors).length > 0) {
-      setFieldErrors(nextErrors);
-      return;
-    }
-    const amountMinor = parseDollarAmountToMinorUnits(amount);
-    if (amountMinor === undefined) return;
-    if (kind === 'goal') {
-      const goal = goals.find((item) => item.id === category);
-      if (!goal) {
-        setFieldErrors({ category: 'Select a savings goal.' });
+      });
+      if (Object.keys(nextErrors).length > 0) {
+        setFieldErrors(nextErrors);
         return;
       }
-      addGoalContribution(goal.id, amountMinor);
+      const amountMinor = parseDollarAmountToMinorUnits(amount);
+      if (amountMinor === undefined) return;
+      let contributionId: number | undefined;
+      if (kind === 'goal') {
+        const goal = goals.find((item) => item.id === category);
+        if (!goal) {
+          setFieldErrors({ category: 'Select a savings goal.' });
+          return;
+        }
+        try {
+          contributionId = await addGoalContribution(goal.id, amountMinor);
+        } catch (error) {
+          setFieldErrors({ category: getApiErrorMessage(error, 'Unable to save the goal contribution.') });
+          return;
+        }
+      }
+      const newTransaction: Transaction = { id: Date.now(), merchant: merchant.trim(), amount: amountMinor, category: kind === 'goal' ? goals.find((item) => item.id === category)?.name ?? category : category, categoryId: kind === 'goal' ? category : undefined, contributionId, account, date: date.trim(), timestamp: new Date().toISOString(), notes: notes.trim(), kind };
+      newTransaction.transferAccount = kind === 'transfer' ? transferAccount : undefined;
+
+      try {
+        if (!isMockAuthenticated() && (kind === 'expense' || kind === 'income' || kind === 'transfer')) {
+          const accountRow = accounts.find((item) => item.name === account);
+          const transferAccountRow = transferAccount ? accounts.find((item) => item.name === transferAccount) : undefined;
+          if (!accountRow || (kind === 'transfer' && !transferAccountRow)) {
+            setFieldErrors({ account: 'Select a valid account.' });
+            return;
+          }
+          const categoryRow = kind === 'expense' || kind === 'income'
+            ? categories.find((item) => item.name === category && item.category_type === kind)
+            : undefined;
+          const saved = await createTransaction({
+            account: accountRow.id,
+            category: categoryRow?.id ?? null,
+            transaction_type: kind,
+            amount_minor: amountMinor,
+            occurred_on: date.trim(),
+            merchant: merchant.trim(),
+            note: notes.trim(),
+            transfer_account: transferAccountRow?.id ?? null,
+          });
+          const persisted = transactionFromApi(saved, accounts, categories);
+          if (kind === 'expense' && category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), category, amountMinor);
+          setTransactions((current) => sortTransactions([persisted, ...current]));
+          try {
+            const refreshedAccounts = await getApiAccounts();
+            replaceAccounts(refreshedAccounts.filter((row) => !row.is_archived).map(sharedAccountFromApi));
+          } catch {
+            // The transaction is already persisted; the next account refresh will reconcile balances.
+          }
+          closeModal();
+          return;
+        }
+
+        if (!isMockAuthenticated()) {
+          // Goal contributions have their own backend resource; they are not
+          // transaction records and must not be persisted in local storage.
+          closeModal();
+          return;
+        }
+
+        addLocalTransaction(newTransaction);
+        if (kind === 'expense' && category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), category, amountMinor);
+        applyAccountBalanceChanges(newTransaction, 1);
+        setTransactions((current) => sortTransactions([newTransaction, ...current]));
+      } catch (error) {
+        setFieldErrors({ account: getApiErrorMessage(error, 'Unable to save the transaction.') });
+        return;
+      }
+      closeModal();
+    } finally {
+      setIsSavingTransaction(false);
     }
-    const newTransaction: Transaction = { id: Date.now(), merchant: merchant.trim(), amount: amountMinor, category: kind === 'goal' ? goals.find((item) => item.id === category)?.name ?? category : category, categoryId: kind === 'goal' ? category : undefined, account, date: date.trim(), timestamp: new Date().toISOString(), notes: notes.trim(), kind };
-    addLocalTransaction(newTransaction);
-    setTransactions((current) => sortTransactions([newTransaction, ...current]));
-    closeModal();
   };
 
   const deleteSelectedTransaction = () => {
@@ -243,11 +311,14 @@ export default function TransactionsScreen() {
 
   const performDelete = async (transaction: Transaction) => {
     try {
-      const isLocal = getLocalTransactions().some((item) => item.id === transaction.id);
+      const isLocal = isMockAuthenticated() && getLocalTransactions().some((item) => item.id === transaction.id);
       if (isLocal) {
         removeLocalTransaction(transaction.id);
+        applyAccountBalanceChanges(transaction, -1);
+        if (transaction.kind === 'expense' && transaction.category !== 'Other') addBudgetSpent(getCurrentBudgetMonth(), transaction.category, -transaction.amount);
         if (transaction.kind === 'goal' && transaction.categoryId) {
-          addGoalContribution(transaction.categoryId, -transaction.amount);
+          if (transaction.contributionId) await removeGoalContribution(transaction.categoryId, transaction.contributionId);
+          else await addGoalContribution(transaction.categoryId, -transaction.amount);
         }
       } else {
         await authenticatedFetch(`/transactions/${transaction.id}/`, { method: 'DELETE' });
@@ -295,16 +366,16 @@ export default function TransactionsScreen() {
   const openImportExport = () => setIsImportExportVisible(true);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <AndroidScreenSafeArea style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>Transactions</Text>
-            {/* <Text style={styles.subtitle}>Track your income and spending</Text> */}
+            <Text style={styles.subtitle}>Track your income and spending</Text>
           </View>
           <View style={styles.headerActions}>
             <Pressable accessibilityRole="button" accessibilityLabel="Add transaction" style={styles.addButton} onPress={openAdd}><Text style={styles.addButtonText}>+ Add</Text></Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Import or export transactions" style={styles.secondaryHeaderButton} onPress={openImportExport}><SymbolView name="doc.text" size={20} tintColor="#2563eb" /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Import or export transactions" style={styles.secondaryHeaderButton} onPress={openImportExport}><SymbolView name={{ ios: 'doc.text', android: 'description', web: 'description' }} size={20} tintColor="#2563eb" /></Pressable>
           </View>
         </View>
 
@@ -322,7 +393,7 @@ export default function TransactionsScreen() {
           <Text style={styles.inputLabel}>Category</Text>
           <View style={styles.optionRow}>
             <Pressable style={[styles.optionButton, !filters.category && styles.selectedOption]} onPress={() => setFilters((current) => ({ ...current, category: '' }))}><Text style={styles.optionText}>All</Text></Pressable>
-            {(filters.transactionType === 'goal' ? goals.map((goal) => ({ id: goal.id, name: goal.name })) : [...lookupCategories, ...EXPENSE_CATEGORIES.map((name) => ({ id: name, name }))].filter((option, index, options) => options.findIndex((candidate) => candidate.name.toLowerCase() === option.name.toLowerCase()) === index)).map((option) => <Pressable key={option.id} style={[styles.optionButton, filters.category === String(option.id) && styles.selectedOption]} onPress={() => setFilters((current) => ({ ...current, category: String(option.id) }))}><Text style={styles.optionText}>{option.name}</Text></Pressable>)}
+            {(filters.transactionType === 'goal' ? goals.map((goal) => ({ id: goal.id, name: goal.name })) : [...budgetCategoryOptions, { id: 'Other', name: 'Other' }]).map((option) => <Pressable key={option.id} style={[styles.optionButton, filters.category === String(option.id) && styles.selectedOption]} onPress={() => setFilters((current) => ({ ...current, category: String(option.id) }))}><Text style={styles.optionText}>{option.name}</Text></Pressable>)}
           </View>
           <Text style={styles.inputLabel}>Account</Text>
           <View style={styles.optionRow}>
@@ -355,9 +426,9 @@ export default function TransactionsScreen() {
         <Text style={styles.sectionTitle}>Recent transactions</Text>
         {!isInitialLoading && !loadError && transactions.slice(0, 10).map((transaction) => (
           <Pressable accessibilityRole="button" key={transaction.id} style={({ pressed }) => [styles.transactionCard, pressed && styles.pressed]} onPress={() => setSelectedTransaction(transaction)}>
-            <View style={styles.transactionIcon}><Text style={styles.transactionIconText}>{transaction.kind === 'income' ? '+' : '−'}</Text></View>
+                  <View style={styles.transactionIcon}><Text style={styles.transactionIconText}>{transactionSign(transaction)}</Text></View>
             <View style={styles.transactionInfo}><Text style={styles.merchant}>{transaction.merchant}</Text><Text style={styles.transactionMeta}>{transaction.category} · {transaction.date}</Text></View>
-            <Text style={[styles.transactionAmount, transaction.kind === 'income' && styles.incomeText]}>{transaction.kind === 'income' ? '+' : '-'}{formatCurrency(transaction.amount)}</Text>
+                  <Text style={[styles.transactionAmount, transaction.kind === 'income' && styles.incomeText, transaction.kind === 'adjustment' && transaction.adjustmentDirection === 'increase' && styles.incomeText]}>{transactionSign(transaction)}{formatCurrency(transaction.amount)}</Text>
           </Pressable>
         ))}
         {!isInitialLoading && !loadError && transactions.length === 0 && <Text style={styles.emptyState}>No transactions match the current filters.</Text>}
@@ -379,7 +450,7 @@ export default function TransactionsScreen() {
                   style={styles.detailsScrollView}
                   contentContainerStyle={styles.detailsContent}
                   showsVerticalScrollIndicator={false}>
-                  <View style={styles.detailHero}><Text style={styles.detailMerchant}>{selectedTransaction.merchant}</Text><Text style={[styles.detailAmount, selectedTransaction.kind === 'income' && styles.incomeText]}>{selectedTransaction.kind === 'income' ? '+' : '-'}{formatCurrency(selectedTransaction.amount)}</Text></View>
+                  <View style={styles.detailHero}><Text style={styles.detailMerchant}>{selectedTransaction.merchant}</Text><Text style={[styles.detailAmount, selectedTransaction.kind === 'income' && styles.incomeText, selectedTransaction.kind === 'adjustment' && selectedTransaction.adjustmentDirection === 'increase' && styles.incomeText]}>{transactionSign(selectedTransaction)}{formatCurrency(selectedTransaction.amount)}</Text></View>
                   <DetailRow label="Category" value={selectedTransaction.category} /><DetailRow label="Account" value={selectedTransaction.account} /><DetailRow label="Date" value={selectedTransaction.date} /><DetailRow label="Type" value={selectedTransaction.kind[0].toUpperCase() + selectedTransaction.kind.slice(1)} />
                   {selectedTransaction.notes ? <DetailRow label="Notes" value={selectedTransaction.notes} /> : null}
                   <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${selectedTransaction.merchant}`} style={styles.deleteTransactionButton} onPress={deleteSelectedTransaction}><Text style={styles.deleteTransactionText}>Delete transaction</Text></Pressable>
@@ -391,7 +462,7 @@ export default function TransactionsScreen() {
                     <Pressable key={transaction.id} accessibilityRole="button" accessibilityLabel={`View ${transaction.merchant}`} style={({ pressed }) => [styles.historyTableRow, pressed && styles.pressed]} onPress={() => setSelectedTransaction(transaction)}>
                       <Text style={[styles.historyDate, styles.historyDateColumn]} numberOfLines={1}>{transaction.date}</Text>
                       <Text style={styles.historyTitle} numberOfLines={1}>{transaction.merchant}</Text>
-                      <Text style={[styles.historyAmount, styles.historyAmountColumn, transaction.kind === 'income' && styles.incomeText]}>{transaction.kind === 'income' ? '+' : '-'}{formatCurrency(transaction.amount)}</Text>
+                      <Text style={[styles.historyAmount, styles.historyAmountColumn, transaction.kind === 'income' && styles.incomeText, transaction.kind === 'adjustment' && transaction.adjustmentDirection === 'increase' && styles.incomeText]}>{transactionSign(transaction)}{formatCurrency(transaction.amount)}</Text>
                     </Pressable>
                   ))}
                 </ScrollView>
@@ -403,11 +474,11 @@ export default function TransactionsScreen() {
                   <Text style={styles.inputLabel}>Type</Text>
                   <View style={styles.optionRow}>{(['expense', 'income', 'transfer', 'goal'] as TransactionKind[]).map((option) => <Pressable key={option} style={[styles.optionButton, kind === option && styles.selectedOption]} onPress={() => { setKind(option); setCategory(option === 'goal' ? '' : option === 'income' ? 'Income' : 'Other'); setFieldErrors((current) => ({ ...current, category: undefined, transferAccount: undefined })); }}><Text style={[styles.optionText, kind === option && styles.selectedOptionText]}>{option[0].toUpperCase() + option.slice(1)}</Text></Pressable>)}</View>
                   {kind !== 'transfer' ? <><Text style={styles.inputLabel}>{kind === 'goal' ? 'Savings goal' : 'Category'}</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{addCategoryOptions.map((option) => <Pressable key={option.id} style={[styles.categoryButton, category === option.id && styles.selectedOption]} onPress={() => { setCategory(option.id); setFieldErrors((current) => ({ ...current, category: undefined })); }}><Text style={[styles.optionText, category === option.id && styles.selectedOptionText]}>{option.name}</Text></Pressable>)}</ScrollView>{fieldErrors.category ? <Text style={styles.fieldError}>{fieldErrors.category}</Text> : null}</> : <><Text style={styles.inputLabel}>Destination account</Text><View style={styles.optionRow}>{['Checking Account', 'Savings Account', 'Credit Card'].filter((option) => option !== account).map((option) => <Pressable key={option} style={[styles.accountButton, transferAccount === option && styles.selectedOption]} onPress={() => { setTransferAccount(option); setFieldErrors((current) => ({ ...current, transferAccount: undefined })); }}><Text style={[styles.optionText, transferAccount === option && styles.selectedOptionText]}>{option.replace(' Account', '')}</Text></Pressable>)}</View>{fieldErrors.transferAccount ? <Text style={styles.fieldError}>{fieldErrors.transferAccount}</Text> : null}</>}
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{addCategoryOptions.map((option) => <Pressable key={option.id} style={[styles.categoryButton, category === option.id && styles.selectedOption]} onPress={() => { setCategory(option.id); setFieldErrors((current) => ({ ...current, category: undefined })); }}><Text style={[styles.optionText, category === option.id && styles.selectedOptionText]}>{option.name}</Text></Pressable>)}</ScrollView>{fieldErrors.category ? <Text style={styles.fieldError}>{fieldErrors.category}</Text> : null}</> : <><Text style={styles.inputLabel}>Destination account</Text><View style={styles.optionRow}>{accountOptions.filter((option) => option !== account).map((option) => <Pressable key={option} style={[styles.accountButton, transferAccount === option && styles.selectedOption]} onPress={() => { setTransferAccount(option); setFieldErrors((current) => ({ ...current, transferAccount: undefined })); }}><Text style={[styles.optionText, transferAccount === option && styles.selectedOptionText]}>{option.replace(' Account', '')}</Text></Pressable>)}</View>{fieldErrors.transferAccount ? <Text style={styles.fieldError}>{fieldErrors.transferAccount}</Text> : null}</>}
                   <Text style={styles.inputLabel}>Account</Text>
-                  <View style={styles.optionRow}>{['Checking Account', 'Savings Account', 'Credit Card'].map((option) => <Pressable key={option} style={[styles.accountButton, account === option && styles.selectedOption]} onPress={() => setAccount(option)}><Text style={[styles.optionText, account === option && styles.selectedOptionText]}>{option.replace(' Account', '')}</Text></Pressable>)}</View>
+                  <View style={styles.optionRow}>{accountOptions.map((option) => <Pressable key={option} style={[styles.accountButton, account === option && styles.selectedOption]} onPress={() => setAccount(option)}><Text style={[styles.optionText, account === option && styles.selectedOptionText]}>{option.replace(' Account', '')}</Text></Pressable>)}</View>
                   <Text style={styles.inputLabel}>Notes (optional)</Text><TextInput style={[styles.input, styles.notesInput]} value={notes} onChangeText={setNotes} placeholder="Add a note" multiline />
-                  <Pressable style={styles.primaryButton} onPress={saveTransaction}><Text style={styles.primaryButtonText}>Add Transaction</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ disabled: isSavingTransaction, busy: isSavingTransaction }} style={[styles.primaryButton, isSavingTransaction && styles.buttonDisabled]} onPress={() => void saveTransaction()} disabled={isSavingTransaction}><Text style={styles.primaryButtonText}>{isSavingTransaction ? 'Saving…' : 'Add Transaction'}</Text></Pressable>
                 </ScrollView>
               )}
             </View>
@@ -433,7 +504,7 @@ export default function TransactionsScreen() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </AndroidScreenSafeArea>
   );
 }
 
@@ -443,8 +514,38 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 
 function formatCurrency(value: number) { return `$${(Math.abs(value) / 100).toFixed(2)}`; }
 function formatToday() { return new Date().toISOString().slice(0, 10); }
+function transactionSign(transaction: Transaction) {
+  if (transaction.kind === 'income' || (transaction.kind === 'adjustment' && transaction.adjustmentDirection === 'increase')) return '+';
+  return '−';
+}
+
+function applyAccountBalanceChanges(transaction: Transaction, multiplier: 1 | -1) {
+  const amount = transaction.amount * multiplier;
+  if (transaction.kind === 'transfer') {
+    adjustAccountBalance(transaction.account, -amount);
+    if (transaction.transferAccount) adjustAccountBalance(transaction.transferAccount, amount);
+  } else if (transaction.kind === 'income') {
+    adjustAccountBalance(transaction.account, amount);
+  } else if (transaction.kind === 'adjustment') {
+    const direction = transaction.adjustmentDirection === 'increase' ? 1 : -1;
+    adjustAccountBalance(transaction.account, amount * direction);
+  } else {
+    adjustAccountBalance(transaction.account, -amount);
+  }
+}
 function sortTransactions(items: Transaction[]) {
   return [...items].sort((a, b) => b.date.localeCompare(a.date) || (b.timestamp ?? '').localeCompare(a.timestamp ?? '') || b.id - a.id);
+}
+
+function sharedAccountFromApi(account: ApiAccount) {
+  return {
+    id: account.id,
+    name: account.name,
+    type: account.account_type === 'cash' ? 'Cash' : account.account_type[0].toUpperCase() + account.account_type.slice(1),
+    balance: account.balance_minor ?? account.opening_balance_minor,
+    last4: '0000',
+    persisted: true,
+  };
 }
 
 function matchesFilters(transaction: Transaction, filters: TransactionFilters) {
@@ -464,10 +565,10 @@ function matchesFilters(transaction: Transaction, filters: TransactionFilters) {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#f8fafc' }, container: { padding: 24, paddingBottom: 48 }, header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 24 }, title: { fontSize: 32, fontWeight: 'bold', color: '#0f172a' }, subtitle: { marginTop: 4, color: '#64748b' }, headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 12 }, secondaryHeaderButton: { borderWidth: 1, borderColor: '#2563eb', paddingHorizontal: 11, paddingVertical: 10, borderRadius: 8, alignItems: 'center' }, secondaryHeaderButtonText: { color: '#2563eb', fontWeight: '700' }, addButton: { backgroundColor: '#2563eb', paddingHorizontal: 12, paddingVertical: 11, borderRadius: 8, alignItems: 'center' }, addButtonText: { color: '#fff', fontWeight: 'bold' },
+  safeArea: { flex: 1, backgroundColor: '#f8fafc' }, container: { padding: 24, paddingBottom: 48 }, header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 24 }, title: { fontSize: 32, fontWeight: 'bold', color: '#0f172a' }, subtitle: { marginTop: 4, color: '#64748b' }, headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 12 }, secondaryHeaderButton: { borderWidth: 1, borderColor: '#2563eb', paddingHorizontal: 11, paddingVertical: 10, borderRadius: 8, alignItems: 'center' }, secondaryHeaderButtonText: { color: BrandColors.accent, fontWeight: '700' }, addButton: { backgroundColor: BrandColors.primary, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 8, alignItems: 'center' }, addButtonText: { color: '#fff', fontWeight: 'bold' },
   summaryCard: { backgroundColor: '#eff6ff', borderRadius: 12, padding: 18, flexDirection: 'row', alignItems: 'center', marginBottom: 28 }, summaryLabel: { color: '#64748b', fontSize: 13, marginBottom: 5 }, summaryValue: { color: '#15803d', fontSize: 21, fontWeight: 'bold' }, expenseText: { color: '#dc2626' }, summaryDivider: { width: 1, height: 42, backgroundColor: '#bfdbfe', marginHorizontal: 28 }, sectionTitle: { color: '#0f172a', fontSize: 20, fontWeight: 'bold', marginBottom: 12 }, transactionCard: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 10, borderWidth: 1, borderColor: '#e2e8f0', flexDirection: 'row', alignItems: 'center' }, pressed: { opacity: 0.7 }, transactionIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }, transactionIconText: { color: '#475569', fontSize: 22, fontWeight: '600' }, transactionInfo: { flex: 1 }, merchant: { color: '#0f172a', fontSize: 16, fontWeight: '600' }, transactionMeta: { color: '#64748b', fontSize: 13, marginTop: 5 }, transactionAmount: { color: '#dc2626', fontSize: 16, fontWeight: 'bold', marginLeft: 10 }, incomeText: { color: '#15803d' }, emptyState: { color: '#64748b', textAlign: 'center', paddingVertical: 32 }, historyButton: { alignItems: 'center', paddingVertical: 14, marginTop: 4 }, historyButtonText: { color: '#2563eb', fontWeight: '700' },
   modalBackdrop: { flex: 1, justifyContent: 'center', paddingHorizontal: 16, backgroundColor: 'rgba(15, 23, 42, 0.45)' }, keyboardContainer: { width: '100%' }, modalCard: { backgroundColor: '#fff', borderRadius: 20, padding: 24, maxHeight: '90%', minHeight: 373 }, modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }, modalTitle: { fontSize: 24, fontWeight: 'bold', color: '#0f172a' }, closeText: { color: '#2563eb', fontWeight: '600' }, detailsScrollView: { flexGrow: 0 }, detailsContent: { paddingBottom: 12 }, historyScrollView: { flexGrow: 0 }, historyContent: { paddingBottom: 12 }, historyTableHeader: { flexDirection: 'row', alignItems: 'center', paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#cbd5e1' }, historyHeaderText: { color: '#64748b', fontSize: 12, fontWeight: '700', textTransform: 'uppercase' }, historyTableRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' }, historyDateColumn: { width: 82 }, historyTitleColumn: { flex: 1, marginRight: 16 }, historyDate: { color: '#64748b', fontSize: 12 }, historyTitle: { color: '#0f172a', fontWeight: '600', flex: 1, marginRight: 16 }, historyAmountColumn: { width: 78, textAlign: 'right' }, historyAmount: { color: '#dc2626', fontWeight: '700' }, detailHero: { backgroundColor: '#f8fafc', borderRadius: 12, padding: 18, marginBottom: 12 }, detailMerchant: { color: '#0f172a', fontSize: 20, fontWeight: 'bold', marginBottom: 8 }, detailAmount: { color: '#dc2626', fontSize: 28, fontWeight: 'bold' }, detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' }, detailLabel: { color: '#64748b' }, detailValue: { color: '#0f172a', fontWeight: '600', maxWidth: '60%', textAlign: 'right' },
-  inputLabel: { color: '#334155', fontWeight: '600', marginBottom: 6, marginTop: 12 }, input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, color: '#0f172a', backgroundColor: '#fff' }, notesInput: { minHeight: 76, textAlignVertical: 'top' }, optionRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' }, categoryRow: { gap: 8, paddingVertical: 2 }, optionButton: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 12 }, categoryButton: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 16, paddingVertical: 8, paddingHorizontal: 12 }, accountButton: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 12 }, selectedOption: { backgroundColor: '#dbeafe', borderColor: '#2563eb' }, optionText: { color: '#475569' }, selectedOptionText: { color: '#1d4ed8', fontWeight: '600' }, primaryButton: { backgroundColor: '#2563eb', borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 24, marginBottom: 12 }, primaryButtonText: { color: '#fff', fontWeight: 'bold' },
+  inputLabel: { color: '#334155', fontWeight: '600', marginBottom: 6, marginTop: 12 }, input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, color: '#0f172a', backgroundColor: '#fff' }, notesInput: { minHeight: 76, textAlignVertical: 'top' }, optionRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' }, categoryRow: { gap: 8, paddingVertical: 2 }, optionButton: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 12 }, categoryButton: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 16, paddingVertical: 8, paddingHorizontal: 12 }, accountButton: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 12 }, selectedOption: { backgroundColor: '#FFF3E0', borderColor: BrandColors.accent }, optionText: { color: '#475569' }, selectedOptionText: { color: BrandColors.primary, fontWeight: '600' }, primaryButton: { backgroundColor: BrandColors.primary, borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 24, marginBottom: 12 }, primaryButtonText: { color: '#fff', fontWeight: 'bold' },
   fieldError: { color: '#b91c1c', marginTop: 4 },
   deleteTransactionButton: { borderWidth: 1, borderColor: '#dc2626', borderRadius: 8, padding: 13, alignItems: 'center', marginTop: 20 }, deleteTransactionText: { color: '#dc2626', fontWeight: '700' },
   filterCard: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 24, borderWidth: 1, borderColor: '#e2e8f0' },
@@ -476,7 +577,7 @@ const styles = StyleSheet.create({
   filterColumn: { flex: 1 },
   filterActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   clearButton: { padding: 14, marginTop: 24 },
-  clearButtonText: { color: '#2563eb', fontWeight: '700' },
+  clearButtonText: { color: '#D64550', fontWeight: '700' },
   loadingState: { alignItems: 'center', paddingVertical: 28, gap: 8 },
   stateText: { color: '#64748b' },
   errorState: { alignItems: 'center', padding: 16, marginBottom: 16, backgroundColor: '#fef2f2', borderRadius: 10 },

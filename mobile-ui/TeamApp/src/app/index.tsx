@@ -8,7 +8,7 @@ import { HintRow } from '@/components/hint-row';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { BrandColors, BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 
 function getDevMenuHint() {
   if (Platform.OS === 'web') {
@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     borderRadius: 8,
     alignItems: "center",
-    backgroundColor: "#2563eb",
+    backgroundColor: BrandColors.primary,
   },
   buttonText: {
     color: "white",

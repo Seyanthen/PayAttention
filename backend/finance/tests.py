@@ -23,6 +23,67 @@ class FinanceApiTests(APITestCase):
         Transaction.objects.create(owner=self.user, account=self.account, category=self.expense_category, transaction_type="expense", amount_minor=1250, occurred_on=date(2026, 1, 1))
         self.assertEqual(account_balance_minor(self.account), 8750)
 
+    def test_balance_adjustment_changes_account_balance_without_affecting_income_or_expenses(self):
+        increase = self.client.post(reverse("account-adjust-balance", args=[self.account.id]), {
+            "amount_minor": 2500,
+            "adjustment_direction": "increase",
+            "occurred_on": "2026-01-15",
+        }, format="json")
+        self.assertEqual(increase.status_code, 200)
+        self.assertEqual(increase.data["balance_minor"], 12500)
+
+        decrease = self.client.post(reverse("account-adjust-balance", args=[self.account.id]), {
+            "amount_minor": 500,
+            "adjustment_direction": "decrease",
+            "occurred_on": "2026-01-16",
+        }, format="json")
+        self.assertEqual(decrease.status_code, 200)
+        self.assertEqual(decrease.data["balance_minor"], 12000)
+        self.assertEqual(Transaction.objects.filter(account=self.account, transaction_type="adjustment").count(), 2)
+
+        summary = self.client.get(reverse("current-month-summary"))
+        self.assertEqual(summary.status_code, 200)
+        self.assertEqual(summary.data["total_income_minor"], 0)
+        self.assertEqual(summary.data["total_expenses_minor"], 0)
+
+    def test_persisted_transaction_and_target_balance_remain_authoritative(self):
+        response = self.client.post(reverse("transaction-list"), {
+            "account": self.account.id,
+            "category": self.income_category.id,
+            "transaction_type": "income",
+            "amount_minor": 56700,
+            "currency": "USD",
+            "occurred_on": "2026-01-15",
+            "merchant": "Deposit",
+            "note": "Persisted transaction",
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(account_balance_minor(self.account), 66700)
+
+        saved = self.client.post(reverse("account-set-balance", args=[self.account.id]), {
+            "target_balance_minor": 150000,
+            "occurred_on": "2026-01-16",
+        }, format="json")
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.data["balance_minor"], 150000)
+        self.assertEqual(account_balance_minor(self.account), 150000)
+
+    def test_balance_adjustment_is_owner_scoped_and_requires_direction(self):
+        foreign = Account.objects.create(owner=self.other_user, name="Other", opening_balance_minor=0)
+        response = self.client.post(reverse("account-adjust-balance", args=[foreign.id]), {
+            "amount_minor": 100,
+            "adjustment_direction": "increase",
+            "occurred_on": "2026-01-15",
+        }, format="json")
+        self.assertEqual(response.status_code, 404)
+
+        invalid = self.client.post(reverse("account-adjust-balance", args=[self.account.id]), {
+            "amount_minor": 100,
+            "occurred_on": "2026-01-15",
+        }, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("adjustment_direction", invalid.data)
+
     def test_sprint_one_income_expenses_and_total_balance(self):
         Transaction.objects.create(owner=self.user, account=self.account, category=self.income_category, transaction_type="income", amount_minor=200000, occurred_on=date(2026, 1, 1))
         Transaction.objects.create(owner=self.user, account=self.account, category=self.expense_category, transaction_type="expense", amount_minor=32700, occurred_on=date(2026, 1, 10))
@@ -452,6 +513,12 @@ class FinanceApiTests(APITestCase):
             "frequency": "daily", "next_occurrence": "2026-02-30",
         }, format="json")
         self.assertEqual(invalid.status_code, 400)
+        invalid_currency = self.client.post(reverse("recurring-transaction-list"), {
+            "name": "Rent", "amount_minor": 95000, "transaction_type": "expense",
+            "frequency": "monthly", "next_occurrence": "2026-10-01", "currency": "ÜSD",
+        }, format="json")
+        self.assertEqual(invalid_currency.status_code, 400)
+        self.assertIn("currency", invalid_currency.data)
 
     def test_recurring_date_advancement_handles_calendar_edges(self):
         self.assertEqual(next_recurring_date(date(2026, 1, 31), "monthly"), date(2026, 2, 28))
@@ -552,6 +619,19 @@ class FinanceApiTests(APITestCase):
         self.assertEqual(response.data[0]["remaining_amount_minor"], 6500)
         self.assertEqual(response.data[0]["progress_percent"], 35.0)
         self.assertEqual(self.client.get(reverse("goal-detail", args=[other_goal.id])).status_code, 404)
+
+    def test_goal_contributions_can_be_created_and_deleted_for_owned_goal(self):
+        goal = Goal.objects.create(owner=self.user, name="Emergency fund", target_amount_minor=10000)
+        response = self.client.post(reverse("goal-contributions", args=[goal.id]), {
+            "amount_minor": 3500,
+            "contributed_on": "2026-01-01",
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        contribution_id = response.data["contribution"]["id"]
+        self.assertEqual(response.data["goal"]["current_amount_minor"], 3500)
+        delete_response = self.client.delete(reverse("goal-delete-contribution", args=[goal.id, contribution_id]))
+        self.assertEqual(delete_response.status_code, 204)
+        self.assertFalse(GoalContribution.objects.filter(pk=contribution_id).exists())
 
     def test_protected_reporting_and_export_endpoints_require_authentication(self):
         self.client.force_authenticate(user=None)

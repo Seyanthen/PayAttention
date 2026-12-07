@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { router } from "expo-router";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { router, useFocusEffect } from "expo-router";
 import {
     ActivityIndicator,
     Pressable,
-    SafeAreaView,
     ScrollView,
     StyleSheet,
     Text,
@@ -13,6 +12,8 @@ import {
 import { logout } from "@/services/auth";
 import { getApiErrorMessage, getFinanceAnalytics, getRecurringTransactions, type FinanceAnalytics, type RecurringTransaction } from "@/services/api";
 import RecurringTransactionsModal from "@/components/RecurringTransactionsModal";
+import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
+import { BrandColors } from '@/constants/theme';
 
 const chartColors = ["#2563eb", "#14b8a6", "#f59e0b", "#8b5cf6", "#ec4899", "#94a3b8"];
 const formatCurrency = (minor: number) => `${minor < 0 ? "-" : ""}$${Math.abs(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -29,6 +30,38 @@ export default function DashboardScreen() {
     const [recurringError, setRecurringError] = useState("");
     const [recurringModalVisible, setRecurringModalVisible] = useState(false);
     const [recurringModalMode, setRecurringModalMode] = useState<"list" | "create">("list");
+    const [summary, setSummary] = useState<FinancialSummary | null>(null);
+    const [monthlySpendingData, setMonthlySpendingData] = useState(monthlySpending);
+    const [spendingCategoriesData, setSpendingCategoriesData] = useState(spendingCategories);
+    const [summaryLoading, setSummaryLoading] = useState(true);
+    const [summaryError, setSummaryError] = useState("");
+
+    const loadSummary = useCallback(async () => {
+        if (isMockAuthenticated()) {
+            setSummaryLoading(false);
+            return;
+        }
+
+        setSummaryLoading(true); setSummaryError("");
+        try {
+            const current = await getCurrentMonthSummary();
+            if (!isMounted.current) return;
+            setSummary(current);
+            setSpendingCategoriesData(toCategoryData(current));
+            try {
+                const end = new Date();
+                const start = new Date(end.getFullYear(), end.getMonth() - 5, 1);
+                const monthly = await getMonthlyReport(formatDate(start), formatDate(end));
+                if (isMounted.current) setMonthlySpendingData(monthly.months.map((month) => ({ month: formatMonth(month.month), amount: month.expenses_minor })));
+            } catch {
+                // The primary balance and current-month metrics remain usable if the trend report is unavailable.
+            }
+        } catch (error) {
+            if (isMounted.current) setSummaryError(getApiErrorMessage(error, "Unable to load dashboard data."));
+        } finally {
+            if (isMounted.current) setSummaryLoading(false);
+        }
+    }, []);
 
     async function loadRecurring() {
         setRecurringLoading(true); setRecurringError("");
@@ -79,11 +112,11 @@ export default function DashboardScreen() {
     }
 
     return (
-        <SafeAreaView style={styles.safeArea}>
+        <AndroidScreenSafeArea style={styles.safeArea}>
             <ScrollView contentContainerStyle={styles.container}>
                 <View style={styles.header}>
                     <Text style={styles.title}>Dashboard</Text>
-                    {/* <Text style={styles.subtitle}>A clear view of your money</Text> */}
+                    <Text style={styles.subtitle}>A clear view of your money</Text>
                 </View>
 
                 <View style={styles.balanceCard}>
@@ -101,6 +134,8 @@ export default function DashboardScreen() {
                     <View style={styles.divider} />
                     <SummaryRow label="Net" amount={formatCurrency(analytics?.monthly_cash_flow_minor ?? 0)} amountStyle={styles.netText} />
                 </View>
+
+                {summaryError ? <Text style={styles.message}>{summaryError}</Text> : null}
 
                 <View style={styles.chartCard} accessibilityLabel="Spending by category chart">
                     <View style={styles.chartHeader}>
@@ -173,7 +208,7 @@ export default function DashboardScreen() {
                 onClose={() => setRecurringModalVisible(false)}
                 onChanged={() => void loadRecurring()}
             />
-        </SafeAreaView>
+        </AndroidScreenSafeArea>
     );
 }
 
@@ -186,6 +221,40 @@ function SummaryRow({ label, amount, amountStyle }: { label: string; amount: str
     );
 }
 
+function formatCurrency(minor: number, includePlus = false) {
+    const dollars = Math.abs(minor / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+    return `${minor < 0 ? "-" : includePlus && minor > 0 ? "+" : ""}${dollars}`;
+}
+
+function formatCompactCurrency(minor: number) {
+    return `$${(minor / 100000).toFixed(1)}k`;
+}
+
+function formatDate(value: Date) {
+    return value.toISOString().slice(0, 10);
+}
+
+function formatMonth(value: string) {
+    const [year, month] = value.split("-").map(Number);
+    return new Date(year, month - 1, 1).toLocaleString("en-US", { month: "short" });
+}
+
+function formatMonthTitle(value: string) {
+    const [year, month] = value.split("-").map(Number);
+    return new Date(year, month - 1, 1).toLocaleString("en-US", { month: "long" });
+}
+
+function toCategoryData(value: FinancialSummary) {
+    const colors = [BrandColors.primary, "#14b8a6", BrandColors.accent, "#8b5cf6", "#94a3b8"];
+    const totals = new Map<string, number>();
+    value.by_category.forEach((category) => {
+        const name = category.category_name || "Uncategorized";
+        totals.set(name, (totals.get(name) ?? 0) + (category.total_minor ?? category.total_expenses_minor ?? 0));
+    });
+    const total = [...totals.values()].reduce((sum, amount) => sum + amount, 0) || value.total_expenses_minor || 1;
+    return [...totals.entries()].map(([name, amount], index) => ({ name, percentage: Math.round((amount / total) * 100), color: colors[index % colors.length] }));
+}
+
 const styles = StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: "#f8fafc" },
     container: { padding: 24, paddingBottom: 48 },
@@ -193,11 +262,11 @@ const styles = StyleSheet.create({
     title: { color: "#0f172a", fontSize: 32, fontWeight: "bold" },
     subtitle: { color: "#64748b", marginTop: 4 },
     balanceCard: {
-        backgroundColor: "#2563eb",
+        backgroundColor: BrandColors.primary,
         borderRadius: 16,
         padding: 24,
         marginBottom: 20,
-        shadowColor: "#1d4ed8",
+        shadowColor: "#00479f",
         shadowOffset: { width: 0, height: 6 },
         shadowOpacity: 0.18,
         shadowRadius: 12,
@@ -214,7 +283,7 @@ const styles = StyleSheet.create({
     summaryAmount: { fontSize: 16, fontWeight: "700" },
     incomeText: { color: "#15803d" },
     expenseText: { color: "#dc2626" },
-    netText: { color: "#1d4ed8", fontSize: 18 },
+    netText: { color: BrandColors.primary, fontSize: 18 },
     divider: { backgroundColor: "#e2e8f0", height: 1, marginVertical: 2 },
     chartCard: { backgroundColor: "#ffffff", borderColor: "#e2e8f0", borderRadius: 16, borderWidth: 1, marginTop: 20, padding: 20 },
     chartHeader: { marginBottom: 18 },
@@ -232,7 +301,7 @@ const styles = StyleSheet.create({
     trendColumn: { alignItems: "center", flex: 1, height: "100%", justifyContent: "flex-end" },
     trendAmount: { color: "#64748b", fontSize: 11, marginBottom: 6 },
     trendBarTrack: { alignItems: "center", backgroundColor: "#eff6ff", borderRadius: 6, height: 112, justifyContent: "flex-end", overflow: "hidden", width: 24 },
-    trendBar: { backgroundColor: "#2563eb", borderRadius: 6, minHeight: 8, width: "100%" },
+    trendBar: { backgroundColor: BrandColors.accent, borderRadius: 6, minHeight: 8, width: "100%" },
     trendMonth: { color: "#64748b", fontSize: 12, marginTop: 8 },
     chartLegend: { color: "#94a3b8", fontSize: 12, marginTop: 14 },
     recurringCard: { backgroundColor: "#ffffff", borderColor: "#e2e8f0", borderRadius: 16, borderWidth: 1, marginTop: 20, padding: 20 },
@@ -242,11 +311,11 @@ const styles = StyleSheet.create({
     recurringMeta: { color: "#64748b", fontSize: 12, marginTop: 4 },
     recurringAmount: { fontSize: 15, fontWeight: "700" },
     emptyText: { color: "#64748b", paddingVertical: 12 },
-    linkText: { color: "#1d4ed8", fontWeight: "700", marginTop: 8 },
+    linkText: { color: BrandColors.accent, fontWeight: "700", marginTop: 8 },
     recurringActions: { flexDirection: "row", gap: 8, marginTop: 16 },
-    secondaryButton: { alignItems: "center", borderColor: "#2563eb", borderRadius: 8, borderWidth: 1, flex: 1, padding: 10 },
-    secondaryButtonText: { color: "#2563eb", fontWeight: "700" },
-    primarySmallButton: { alignItems: "center", backgroundColor: "#2563eb", borderRadius: 8, flex: 1, padding: 10 },
+    secondaryButton: { alignItems: "center", borderColor: BrandColors.accent, borderRadius: 8, borderWidth: 1, flex: 1, padding: 10 },
+    secondaryButtonText: { color: BrandColors.accent, fontWeight: "700" },
+    primarySmallButton: { alignItems: "center", backgroundColor: BrandColors.primary, borderRadius: 8, flex: 1, padding: 10 },
     primarySmallButtonText: { color: "#fff", fontSize: 12, fontWeight: "700", textAlign: "center" },
     message: { color: "#b91c1c", marginTop: 16 },
     logoutButton: { alignItems: "center", borderColor: "#b91c1c", borderRadius: 8, borderWidth: 1, marginTop: 32, padding: 14 },

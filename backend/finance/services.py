@@ -90,8 +90,10 @@ def account_balance_minor(account: Account) -> int:
         expenses=Coalesce(Sum("amount_minor", filter=Q(account=account, transaction_type=Transaction.TransactionType.EXPENSE)), Value(0)),
         outgoing_transfers=Coalesce(Sum("amount_minor", filter=Q(account=account, transaction_type=Transaction.TransactionType.TRANSFER)), Value(0)),
         incoming_transfers=Coalesce(Sum("amount_minor", filter=Q(transfer_account=account, transaction_type=Transaction.TransactionType.TRANSFER)), Value(0)),
+        adjustments_increase=Coalesce(Sum("amount_minor", filter=Q(account=account, transaction_type=Transaction.TransactionType.ADJUSTMENT, adjustment_direction=Transaction.AdjustmentDirection.INCREASE)), Value(0)),
+        adjustments_decrease=Coalesce(Sum("amount_minor", filter=Q(account=account, transaction_type=Transaction.TransactionType.ADJUSTMENT, adjustment_direction=Transaction.AdjustmentDirection.DECREASE)), Value(0)),
     )
-    return account.opening_balance_minor + totals["incoming"] - totals["expenses"] - totals["outgoing_transfers"] + totals["incoming_transfers"]
+    return account.opening_balance_minor + totals["incoming"] - totals["expenses"] - totals["outgoing_transfers"] + totals["incoming_transfers"] + totals["adjustments_increase"] - totals["adjustments_decrease"]
 
 
 def user_total_balance_minor(user) -> int:
@@ -234,7 +236,7 @@ def budget_performance(budget: Budget) -> dict:
         "percentage_used": round((spent / limit) * 100, 2),
         "over_budget": spent > limit,
     }
-    
+
     
 def over_budget_categories(user):
     """Return the user's budgets where spending exceeded the limit."""
