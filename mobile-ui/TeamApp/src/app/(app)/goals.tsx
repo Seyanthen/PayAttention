@@ -106,7 +106,7 @@ export default function GoalsScreen() {
             <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Target date <Text style={styles.optionalText}>(optional)</Text></Text>
             <TextInput style={[styles.input, { color: theme.text, borderColor: theme.backgroundSelected }]} placeholder="e.g. Dec 2026" placeholderTextColor={theme.textSecondary} value={deadline} onChangeText={setDeadline} />
             {error ? <Text style={styles.formError}>{error}</Text> : null}
-            <Pressable accessibilityRole="button" onPress={createGoal} style={[styles.saveButton, { backgroundColor: BrandColors.accent }]}><Text style={styles.saveButtonText}>Create goal</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={createGoal} style={[styles.saveButton, { backgroundColor: '#DB7900' }]}><Text style={styles.saveButtonText}>Create goal</Text></Pressable>
           </View>
         </KeyboardAvoidingView>
       </Modal>

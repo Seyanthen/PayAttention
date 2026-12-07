@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
     actions: { borderTopColor: "#e2e8f0", borderTopWidth: 1, flexDirection: "row", gap: 20, marginTop: 12, paddingTop: 10 },
     action: { color: BrandColors.primary, fontWeight: "600" },
     editAction: { color: BrandColors.primary, fontWeight: "600" },
-    deactivateAction: { color: BrandColors.accent, fontWeight: "600" },
+    deactivateAction: { color: "#B36200", fontWeight: "600" },
     delete: { color: "#b91c1c", fontWeight: "600" },
     addButton: { alignItems: "center", backgroundColor: BrandColors.primary, borderRadius: 8, marginTop: 4, padding: 13 },
     addButtonText: { color: "#fff", fontWeight: "700" },

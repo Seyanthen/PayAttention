@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
     linkText: { color: BrandColors.accent, fontWeight: "700", marginTop: 8 },
     recurringActions: { flexDirection: "row", gap: 8, marginTop: 16 },
     secondaryButton: { alignItems: "center", borderColor: BrandColors.accent, borderRadius: 8, borderWidth: 1, flex: 1, padding: 10 },
-    secondaryButtonText: { color: BrandColors.accent, fontWeight: "700" },
+    secondaryButtonText: { color: "#B36200", fontWeight: "700" },
     primarySmallButton: { alignItems: "center", backgroundColor: BrandColors.primary, borderRadius: 8, flex: 1, padding: 10 },
     primarySmallButtonText: { color: "#fff", fontSize: 12, fontWeight: "700", textAlign: "center" },
     message: { color: "#b91c1c", marginTop: 16 },

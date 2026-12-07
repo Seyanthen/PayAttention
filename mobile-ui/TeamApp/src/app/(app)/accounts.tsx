@@ -278,9 +278,9 @@ export default function AccountsScreen() {
                     {fieldErrors.balance ? <Text style={styles.fieldError}>{fieldErrors.balance}</Text> : null}
 
                     <Pressable
-                      style={[styles.signButton, balanceIsNegative && styles.negativeSignButton]}
+                      style={[styles.signButton, balanceIsNegative ? styles.negativeSignButton : styles.positiveSignButton]}
                       onPress={() => setBalanceIsNegative((isNegative) => !isNegative)}>
-                      <Text style={[styles.signButtonText, balanceIsNegative && styles.negativeSignButtonText]}>
+                      <Text style={[styles.signButtonText, balanceIsNegative ? styles.negativeSignButtonText : styles.positiveSignButtonText]}>
                         {balanceIsNegative ? 'Negative balance' : 'Positive balance'}
                       </Text>
                     </Pressable>
@@ -367,8 +367,10 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, color: '#0f172a' },
   signButton: { alignSelf: 'flex-start', borderWidth: 1, borderColor: '#94a3b8', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, marginTop: 10 },
   negativeSignButton: { backgroundColor: '#fee2e2', borderColor: '#dc2626' },
+  positiveSignButton: { backgroundColor: '#dcfce7', borderColor: '#16a34a' },
   signButtonText: { color: '#475569', fontWeight: '600' },
   negativeSignButtonText: { color: '#b91c1c' },
+  positiveSignButtonText: { color: '#15803d' },
   typeOptions: { flexDirection: 'row', gap: 8 },
   typeButton: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingVertical: 9, paddingHorizontal: 12 },
   selectedTypeButton: { backgroundColor: '#E8F1FF', borderColor: BrandColors.primary },
