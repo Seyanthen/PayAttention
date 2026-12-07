@@ -58,7 +58,8 @@ class Transaction(TimeStampedModel):
         DECREASE = "decrease", "Decrease"
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="transactions")
-    account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name="transactions")
+    account = models.ForeignKey(Account, on_delete=models.SET_NULL, null=True, blank=True, related_name="transactions")
+    account_name = models.CharField(max_length=100, blank=True)
     category = models.ForeignKey(Category, on_delete=models.PROTECT, null=True, blank=True, related_name="transactions")
     transaction_type = models.CharField(max_length=10, choices=TransactionType.choices)
     amount_minor = models.BigIntegerField(validators=[MinValueValidator(1)])
@@ -67,7 +68,8 @@ class Transaction(TimeStampedModel):
     occurred_on = models.DateField()
     merchant = models.CharField(max_length=160, blank=True)
     note = models.TextField(blank=True)
-    transfer_account = models.ForeignKey(Account, on_delete=models.PROTECT, null=True, blank=True, related_name="incoming_transfers")
+    transfer_account = models.ForeignKey(Account, on_delete=models.SET_NULL, null=True, blank=True, related_name="incoming_transfers")
+    transfer_account_name = models.CharField(max_length=100, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=["owner", "occurred_on"]), models.Index(fields=["account", "occurred_on"])]

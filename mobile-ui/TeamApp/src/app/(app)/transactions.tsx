@@ -90,7 +90,7 @@ export default function TransactionsScreen() {
       amount: row.amount_minor,
       category: categoryRows.find((item) => item.id === row.category)?.name ?? 'Uncategorized',
       categoryId: row.category === null ? undefined : String(row.category),
-      account: accountRows.find((item) => item.id === row.account)?.name ?? `Account ${row.account}`,
+      account: row.account === null ? row.account_name ?? 'Deleted account' : accountRows.find((item) => item.id === row.account)?.name ?? `Account ${row.account}`,
       date: row.occurred_on,
       timestamp: row.created_at ?? row.occurred_on,
       notes: row.note,

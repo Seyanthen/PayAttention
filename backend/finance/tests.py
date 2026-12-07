@@ -222,6 +222,41 @@ class FinanceApiTests(APITestCase):
         self.assertEqual(response.status_code, 404)
         self.assertTrue(Account.objects.filter(pk=self.other_account.id).exists())
 
+    def test_account_delete_preserves_transaction_account_names(self):
+        destination = Account.objects.create(owner=self.user, name="Savings")
+        Transaction.objects.create(
+            owner=self.user,
+            account=self.account,
+            category=self.expense_category,
+            transaction_type="expense",
+            amount_minor=500,
+            occurred_on=date(2026, 1, 1),
+            merchant="Coffee",
+        )
+        transfer = Transaction.objects.create(
+            owner=self.user,
+            account=destination,
+            transfer_account=self.account,
+            transaction_type="transfer",
+            amount_minor=1000,
+            occurred_on=date(2026, 1, 2),
+            merchant="Move money",
+        )
+
+        response = self.client.delete(reverse("account-detail", args=[self.account.id]))
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Account.objects.filter(pk=self.account.id).exists())
+        self.assertEqual(Transaction.objects.get(merchant="Coffee").account, None)
+        transfer.refresh_from_db()
+        self.assertIsNone(transfer.transfer_account)
+        self.assertEqual(transfer.transfer_account_name, "Checking")
+        transaction_response = self.client.get(reverse("transaction-list"))
+        self.assertEqual(transaction_response.status_code, 200)
+        deleted_transaction = next(row for row in transaction_response.data if row["merchant"] == "Coffee")
+        self.assertIsNone(deleted_transaction["account"])
+        self.assertEqual(deleted_transaction["account_name"], "Checking")
+
     def test_transaction_create_rejects_foreign_related_records(self):
         response = self.client.post(reverse("transaction-list"), {
             "account": self.other_account.id,
