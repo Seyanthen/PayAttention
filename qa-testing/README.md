@@ -27,7 +27,7 @@ Run from `mobile-ui/TeamApp/`:
 npx.cmd tsc --noEmit
 ```
 
-Current baseline as of 2026-11-30: `python manage.py check` passes and the isolated backend suite passes all 42 tests. Mobile lint passes with warnings. Mobile TypeScript is currently blocked by missing Playwright types and an existing React Native web typing error. Android/iOS device execution and web E2E execution require an additional device/simulator and test-runner setup; see [`FINAL_QA_REPORT.md`](qa%20information/FINAL_QA_REPORT.md).
+Current audit baseline as of 2026-12-07: `python manage.py check` passes and the isolated backend suite passes all 43 tests. Mobile lint is not clean: it reports one blocking React purity error and 11 warnings. Mobile TypeScript is blocked by missing Playwright types and an existing React Native web typing error. Android/iOS device execution and web E2E execution require additional device/simulator and test-runner setup; see [`FINAL_QA_REPORT.md`](qa%20information/FINAL_QA_REPORT.md).
 
 ## Local phone testing
 

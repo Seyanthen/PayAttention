@@ -1,12 +1,12 @@
 # Final QA Report
 
-**Execution date:** 2026-11-30  
+**Execution date:** 2026-12-07
 **Scope:** milestone/demo release candidate for Pay Attention  
 **Repository:** `main` at the current working-tree revision
 
 ## Executive result
 
-The backend is passing its available automated verification. The mobile application has lint coverage and platform-specific implementation, but Android and iOS device/simulator execution was not available in this workspace. The release candidate is therefore suitable for a class demonstration after a manual rehearsal, but it is not fully signed off as a cross-platform release.
+The backend is passing its available automated verification. The mobile application has lint coverage and platform-specific implementation, but its current lint run has one blocking error, TypeScript is not clean, and Android/iOS device or simulator execution was not available in this workspace. The release candidate is therefore suitable for a class demonstration after a manual rehearsal, but it is not fully signed off as a cross-platform release.
 
 No production deployment, store submission, remote push, or commit was performed.
 
@@ -15,9 +15,9 @@ No production deployment, store submission, remote push, or commit was performed
 | Area | Command or evidence | Result |
 |---|---|---|
 | Backend configuration | `backend/.venv/Scripts/python.exe manage.py check` with isolated test settings | Passed; no system-check issues |
-| Backend regression suite | `backend/.venv/Scripts/python.exe manage.py test` with `PAYATTENTION_TESTING=1` | Passed; 42 tests, 0 failures |
+| Backend regression suite | `backend/.venv/Scripts/python.exe manage.py test --keepdb --noinput` with `PAYATTENTION_TESTING=1` | Passed; 43 tests, 0 failures |
 | Backend migration gate | Covered by Django test database creation and migration loading | Passed in isolated test run |
-| Mobile lint | `npm run lint` in `mobile-ui/TeamApp` | Passed with 9 unused-import/style warnings in the starter index screen |
+| Mobile lint | `npm.cmd run lint` in `mobile-ui/TeamApp` | Failed; 1 blocking React purity error in `budget.tsx` and 11 warnings |
 | Mobile TypeScript | `npx.cmd tsc --noEmit` | Failed: missing `@playwright/test` types and one existing `app-tabs.web.tsx` React Native ref typing error |
 | Mobile unit scripts | `src/services/api.test.ts` and `src/services/validation.test.ts` exist, but no configured JavaScript test runner is present | Not executed |
 | Web E2E | `playwright/integration.spec.ts` exists, but `@playwright/test` is not installed in `package.json` | Blocked |
@@ -54,9 +54,10 @@ Legend: **Pass** means executed with evidence; **Partial** means only a subset o
 
 1. Run the Expo app on a representative Android device/emulator and iOS simulator/device.
 2. Add/install the configured Playwright test dependency, then run the web integration suite with a seeded synthetic backend user.
-3. Resolve the TypeScript errors before treating the mobile build as release-quality.
-4. Add explicit backend tests for successful/failed token authentication and CSV content/import behavior.
-5. Trigger and retain evidence from the GitHub PostgreSQL workflow.
+3. Fix the mobile lint error/warnings and resolve the TypeScript errors before treating the mobile build as release-quality.
+4. Add/configure the Playwright dependency and run the web integration suite.
+5. Add explicit backend tests for successful/failed token authentication and CSV content/import behavior.
+6. Trigger and retain evidence from the GitHub PostgreSQL workflow.
 
 ## Demo disposition
 

@@ -36,4 +36,6 @@ For a pull request, record:
 
 ## Current baseline coverage
 
-The existing `backend/finance/tests.py` covers integer-unit balance arithmetic, authenticated account ownership scoping, and invalid summary date ranges. It does not yet cover the full contract. Use `qa-testing/qa information/TRACEABILITY.md` to identify planned gaps before calling a change release-ready.
+As of 2026-12-07, the isolated backend suite passes 43 tests. It covers balance arithmetic and adjustments, summaries and reports, authenticated ownership isolation, CRUD behavior for the implemented resources, transaction filtering, recurring schedules, goals and contributions, validation, health/readiness, pagination, throttling, correlation IDs, and protected export access.
+
+This is not complete release evidence: successful/failed token-authentication cases and full CSV content/import round-trip behavior remain explicit gaps. Use `qa-testing/qa information/TRACEABILITY.md` to identify planned gaps before calling a change release-ready.

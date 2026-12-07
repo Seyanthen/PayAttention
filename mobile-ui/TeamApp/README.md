@@ -1,56 +1,36 @@
-# Welcome to your Expo app 👋
+# Pay Attention mobile client
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+This is the Expo/React Native client for Pay Attention. It uses Expo Router and supports Android, iOS, and web targets through React Native Web.
 
 ## Get started
 
-1. Install dependencies
+1. Install dependencies:
 
    ```bash
    npm install
    ```
 
-2. Start the app
+2. Configure the API URL. See [`NETWORKING.md`](NETWORKING.md); use a synthetic local account and never commit `.env`.
+
+3. Start the app:
 
    ```bash
    npx expo start
    ```
 
-In the output, you'll find options to open the app in a
+The app contains login, dashboard, accounts, transactions, budgets, goals, and settings routes. API and persistence code lives under `src/services`.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+Routes live under `src/app`. The canonical API prefix is `/api/v1/`.
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Validation
 
 ```bash
-npm run reset-project
+npm run lint
+npx tsc --noEmit
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+The current repository status is documented at [`../../PROJECT_STATUS.md`](../../PROJECT_STATUS.md). At the latest audit, lint has one blocking error and TypeScript is blocked by missing Playwright types plus an existing web ref typing error. No JavaScript test runner is currently configured for the service test files.
 
-### Other setup steps
+## Development notes
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Use Expo's versioned documentation for the SDK declared in `package.json`. Native platform folders are generated; configure native behavior through `app.json` and Expo config plugins. See the [Expo documentation](https://docs.expo.dev/) for platform-specific development builds.

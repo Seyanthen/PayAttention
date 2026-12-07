@@ -1,63 +1,66 @@
-# ₱ay Attention
-Expense Tracker: A program that helps users track their daily expenses and maintaining budgets
+# Pay Attention
 
-## Team Members
+Pay Attention is a financial tracking and budgeting prototype for college students. It combines an Expo/React Native client with a Django REST API and PostgreSQL data model.
+
+For the current completion assessment, verification evidence, and release blockers, see [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
+
+## Team
+
 Joshua Adams, Luce Dewitt, Jack Edwards, Thu Dong, Lincoln Hanks
 
-## Software Description
-A financial tracking app/website (tbd). It will help college students keep track of their finances (food, tuition, jobs). It will also allow the user to create budgets.
-
 ## Architecture
-Pay Attention uses a client-server architecture with a mobile/web client, a Django REST API, and a PostgreSQL database.
 
-### Client
+- **Client:** `mobile-ui/TeamApp`, built with TypeScript, React Native, and Expo Router for Android, iOS, and web.
+- **Backend/API:** `backend`, built with Django and Django REST Framework.
+- **Data layer:** PostgreSQL through Django models and migrations.
+- **API contract:** `backend/openapi.yaml`, with canonical `/api/v1/` routes and compatible `/api/` routes.
 
-The client is in `mobile-ui/TeamApp` and is built with TypeScript, React Native, and Expo Router. It supports Android, iOS, and web through React Native Web. File-based routes in `src/app` provide the login flow and authenticated application screens for the dashboard, accounts, transactions, budgets, goals, and settings. The client communicates with the backend through the typed service modules in `src/services`, using the versioned `/api/v1/` API and token authentication.
+The API uses token authentication, owner-scoped records, server-side validation, integer minor-unit money values, `YYYY-MM-DD` dates, and UTC timestamps. Implemented resources include accounts, categories, transactions, budgets, recurring transactions, savings goals, contributions, summaries, reports, and CSV transaction endpoints.
 
-### Backend/API
+## Repository layout
 
-The backend is in `backend` and is built with Python, Django, and Django REST Framework. The `finance` app exposes authenticated CRUD endpoints for accounts, categories, transactions, and budgets, along with health, current-user, and spending-summary endpoints. Serializers validate request data, owner-based permissions isolate each user's financial records, and service functions keep balance, budget, and spending calculations on the server. The canonical API prefix is `/api/v1/`; compatible unversioned `/api/` routes are also available.
+- [`backend/`](backend/) — Django project, REST API, models, migrations, services, and tests.
+- [`mobile-ui/TeamApp/`](mobile-ui/TeamApp/) — Expo/React Native client.
+- [`database/`](database/) — schema and data-model documentation.
+- [`finance-basics-lead/`](finance-basics-lead/) — finance rules and terminology.
+- [`qa-testing/`](qa-testing/) — QA strategy, traceability, test templates, and release evidence.
+- [`deployment/`](deployment/) — Docker/Gunicorn baseline.
 
-### Data layer
+## Setup and verification
 
-PostgreSQL is the system of record and is accessed through Django models and migrations. Users own their accounts, categories, transactions, and budgets. Foreign keys, unique constraints, check constraints, indexes, and protective deletion rules preserve data integrity and support common owner/date queries. Monetary values are represented as integer minor units (for example, `1250` represents `$12.50`), while dates use `YYYY-MM-DD` and timestamps use UTC.
+Backend setup and environment variables are documented in [`backend/backend information/README.md`](backend/backend%20information/README.md). The main verification commands are:
 
-### Request flow
+```powershell
+cd backend
+python manage.py check
+python manage.py test
+```
 
-1. The client sends username and password credentials to the token endpoint.
-2. The API returns a token, which the client sends as `Authorization: Token <token>` on protected requests.
-3. Django REST Framework authenticates the request and limits queries to the authenticated user's records.
-4. Serializers validate the request, Django persists changes through the model layer, and finance services calculate derived values such as balances and summaries.
-5. The API returns JSON responses for the client to display.
+For isolated local testing when PostgreSQL is unavailable, use the repository's documented testing settings with `PAYATTENTION_TESTING=1` and an ephemeral `DJANGO_SECRET_KEY`. Do not use that mode as a substitute for PostgreSQL verification.
 
-The repository also includes an OpenAPI contract in `backend/openapi.yaml`, automated backend tests, and GitHub Actions/QA documentation for validation and delivery.
+For the client:
 
-## Software Features
+```powershell
+cd mobile-ui/TeamApp
+npm install
+npm run start
+npm run lint
+npx.cmd tsc --noEmit
+```
 
-* [ ] Mobile Accessibility Apple and Android
-* [ ] Budget tracking
-* [ ] Budget Analysis
+Set `EXPO_PUBLIC_API_BASE_URL` as described in [`mobile-ui/TeamApp/NETWORKING.md`](mobile-ui/TeamApp/NETWORKING.md). Use synthetic data only. Current mobile lint/typecheck limitations are recorded in [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
-## Team Communication
- Microsoft Teams
+## Current release position
 
-## Team Responsibility
- List the name(s) of the team members responsible for these tasks.
+The backend passes the current isolated automated suite. The mobile implementation is present but still needs lint/typecheck cleanup and device/simulator validation. This repository should currently be presented as a demonstration-ready prototype, not a production release.
 
-|Responsibility                      |Team Member(s)              |
-|------------------------------------|----------------------------|
-|Conducting Meetings                 |Jack Edwards|
-|Maintaining Team Assignment List    |Jack Edwards|
-|Ensuring GitHub is Working          |Joshua Adams|
-|Maintaining Documentation           |Thu Dong|
-|Create & Display Presentations      |Luce DeWitt|
-|Submit Team Assignments             |Luce Dewitt, Lincoln Hanks|
+## Team responsibility
 
-## Reflections
-
-## Luce Notes:
-## Setting up the software
-* [] Download expo
-* [] cd into folder
-* [] open on expo app'
-* [] npx expo start
+| Responsibility | Team member(s) |
+|---|---|
+| Conducting meetings | Jack Edwards |
+| Maintaining team assignment list | Jack Edwards |
+| Ensuring GitHub is working | Joshua Adams |
+| Maintaining documentation | Thu Dong |
+| Creating and displaying presentations | Luce DeWitt |
+| Submitting team assignments | Luce Dewitt, Lincoln Hanks |
