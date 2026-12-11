@@ -86,3 +86,13 @@ The backend passes the current isolated automated suite. The mobile implementati
 | Maintaining documentation | Thu Dong |
 | Creating and displaying presentations | Luce DeWitt |
 | Submitting team assignments | Luce Dewitt|
+
+## Reflections
+	
+Spend at least 20 minutes as a team for a retrospection meeting (also called a lessons-learned meeting).  Identify at least 4 things for each of these questions:
+What the team Learned?
+What can be Improved?
+Future Plans for this Project?
+Scope your observations to the team and not about specific individuals.  You will also provide this in your team project demo presentation.
+
+ List the findings of your retrospection meeting
