@@ -45,6 +45,7 @@ type TransactionFilters = {
 const initialTransactions: Transaction[] = [];
 
 export default function TransactionsScreen() {
+  // Shared stores keep transaction changes reflected in goals, budgets, and balances.
   const isMounted = useRef(true);
   const goals = useSyncExternalStore(subscribeToGoals, getGoals, getGoals);
   const budgets = useSyncExternalStore(subscribeToBudgets, getBudgets, getBudgets);
@@ -84,6 +85,7 @@ export default function TransactionsScreen() {
   }, [filters]);
 
   function transactionFromApi(row: ApiTransaction, accountRows: Lookup[], categoryRows: Lookup[]): Transaction {
+    // Normalize backend IDs and minor-unit amounts into the display model used here.
     return {
       id: row.id,
       merchant: row.merchant || 'Untitled transaction',
@@ -100,6 +102,7 @@ export default function TransactionsScreen() {
   }
 
   function queryFor(nextFilters = filters) {
+    // Build only supported server filters; goal entries remain local projections.
     const query = new URLSearchParams();
     if (nextFilters.search.trim()) query.set('search', nextFilters.search.trim());
     if (nextFilters.account) query.set('account', nextFilters.account);
@@ -119,6 +122,7 @@ export default function TransactionsScreen() {
     else setIsInitialLoading(true);
     setLoadError('');
     try {
+      // Load related lookups alongside transactions so labels can be resolved once.
       const suffix = queryFor(nextFilters);
       const [transactionResponse, accountResponse, categoryResponse] = await Promise.all([
         authenticatedGet(`/transactions/${suffix ? `?${suffix}` : ''}`),
@@ -212,6 +216,7 @@ export default function TransactionsScreen() {
   };
 
   const saveTransaction = async () => {
+    // Validate before mutating any local store or sending a request.
     if (isSavingTransaction) return;
     setIsSavingTransaction(true);
 
@@ -311,6 +316,7 @@ export default function TransactionsScreen() {
   };
 
   const performDelete = async (transaction: Transaction) => {
+    // Remove the backend record first, then roll back its related local effects.
     try {
       const isLocal = isMockAuthenticated() && getLocalTransactions().some((item) => item.id === transaction.id);
       if (isLocal) {
@@ -332,6 +338,7 @@ export default function TransactionsScreen() {
   };
 
   const importTransactions = () => {
+    // Import/export is intentionally kept behind the same modal as its date range.
     setIsImportExportVisible(false);
     Alert.alert('Import transactions', 'Transaction import is not available yet.');
   };
@@ -521,6 +528,7 @@ function transactionSign(transaction: Transaction) {
 }
 
 function applyAccountBalanceChanges(transaction: Transaction, multiplier: 1 | -1) {
+  // Reversing a transaction uses the same signed delta with the opposite multiplier.
   const amount = transaction.amount * multiplier;
   if (transaction.kind === 'transfer') {
     adjustAccountBalance(transaction.account, -amount);

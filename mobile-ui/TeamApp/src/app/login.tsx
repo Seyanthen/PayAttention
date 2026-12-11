@@ -7,6 +7,7 @@ import { getApiErrorMessage, login } from "@/services/api";
 import { required } from "@/services/validation";
 import { BrandColors } from '@/constants/theme';
 
+// Collect credentials, validate them locally, and navigate only after login succeeds.
 export default function LoginScreen() {
     const isMounted = useRef(true);
     const [username, setUsername] = useState("");
@@ -26,6 +27,7 @@ export default function LoginScreen() {
     // }
 
     async function handleLogin() {
+        // Prevent duplicate requests while the current login attempt is pending.
         if (isLoading) {
             return;
         }
@@ -34,6 +36,7 @@ export default function LoginScreen() {
             username: required(username, "Username"),
             password: required(password, "Password"),
         };
+        // Show field-level errors before making a network request.
         if (nextErrors.username || nextErrors.password) {
             setFieldErrors(nextErrors);
             setMessage("Please correct the highlighted fields.");
@@ -50,6 +53,7 @@ export default function LoginScreen() {
                 router.replace("/(app)/dashboard" as any);
             }
         } catch (error) {
+            // Convert API/network failures into a message safe to show in the UI.
             if (isMounted.current) {
                 setMessage(getApiErrorMessage(error, "Login failed. Please try again."));
             }

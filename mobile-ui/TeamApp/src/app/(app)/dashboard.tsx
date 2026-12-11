@@ -19,6 +19,7 @@ const chartColors = ["#2563eb", "#14b8a6", "#f59e0b", "#8b5cf6", "#ec4899", "#94
 const formatCurrency = (minor: number) => `${minor < 0 ? "-" : ""}$${Math.abs(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function DashboardScreen() {
+  // The dashboard derives summary cards and chart data from shared financial stores.
     const isMounted = useRef(true);
     const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [message, setMessage] = useState("");

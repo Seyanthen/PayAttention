@@ -23,6 +23,7 @@ import { BrandColors } from '@/constants/theme';
 type ModalMode = 'details' | 'edit' | 'add';
 
 export default function AccountsScreen() {
+  // Account data is shared with transactions so balance changes stay consistent.
   const accounts = useSyncExternalStore(subscribeToAccounts, getSharedAccounts, getSharedAccounts);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -43,6 +44,7 @@ export default function AccountsScreen() {
     setIsLoading(true);
     setLoadError('');
     try {
+      // The API response replaces the cached snapshot whenever it is available.
       const rows = await getAccounts();
       if (!isMounted.current) return;
       // A successful server response is authoritative. Replace any persisted
@@ -115,6 +117,7 @@ export default function AccountsScreen() {
   };
 
   const saveAccount = async () => {
+    // Add and edit use different payloads: only new accounts accept an opening balance.
     const nextErrors = {
       name: required(name, 'Account name'),
       ...(modalMode === 'add' ? { balance: validatePositiveDollarAmount(balance, 'Balance') } : {}),
@@ -317,6 +320,7 @@ function formatCurrency(value: number) {
 }
 
 function accountFromApi(account: ApiAccount): SharedAccount {
+  // Keep API-to-store mapping in one place for all account mutations.
   return {
     id: account.id,
     name: account.name,

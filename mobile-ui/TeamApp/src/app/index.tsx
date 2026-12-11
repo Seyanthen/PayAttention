@@ -30,6 +30,7 @@ function getDevMenuHint() {
 }
 
 export default function Index() {
+  // The root route is only a redirect; authentication decides what follows.
   return <Redirect href="/login" />;
 }
 
