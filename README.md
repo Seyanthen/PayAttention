@@ -91,8 +91,19 @@ The backend passes the current isolated automated suite. The mobile implementati
 	
 Spend at least 20 minutes as a team for a retrospection meeting (also called a lessons-learned meeting).  Identify at least 4 things for each of these questions:
 What the team Learned?
-What can be Improved?
-Future Plans for this Project?
-Scope your observations to the team and not about specific individuals.  You will also provide this in your team project demo presentation.
 
- List the findings of your retrospection meeting
+- GitHub workflow: branching, opening and reviewing PRs, and merging code safely. 
+- Working with AI: engineering effective prompts, debugging code, QA testing, and creating context files (AGENTS.md, skills.md) to guide AI tools.
+- Full-stack architecture: how the frontend, backend, and database communicate in a real-world application
+- Environment Configuration: how to use unfamiliar project architecture and languages
+
+What can be Improved?
+
+- Using AI context files consistently: keeping context files and project docs up to date and use them consistently.
+- Update AI AGENTS.md: Agents were created at the beginning of the project and unmodified since then (created redundant prompts to AI)
+
+Future Plans for this Project?
+
+- Light/Dark Theme
+- User authentication: user signup
+- Plaid integration: bank account sync
