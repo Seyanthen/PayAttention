@@ -4,9 +4,31 @@ Pay Attention is a financial tracking and budgeting prototype for college studen
 
 For the current completion assessment, verification evidence, and release blockers, see [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
+## Software Features
+
+* [x] User authentication and secure access
+* [x] Financial dashboard
+* [x] Account management
+* [x] Income and expense tracking
+* [x] Transaction categorization
+* [x] Transfer tracking between accounts
+* [x] Recurring transactions
+* [x] Transaction import and CSV export
+* [x] Budget tracking
+* [x] Budget analysis and performance reports
+* [x] Spending and cash-flow reports
+* [x] Savings goals and contributions
+* [x] Account balance adjustments
+* [x] Data validation and error handling
+* [x] User-specific data privacy and ownership
+* [x] Settings and account management
+
 ## Team
 
 Joshua Adams, Luce Dewitt, Jack Edwards, Thu Dong, Lincoln Hanks
+
+### Team Communication
+Microsoft Teams
 
 ## Architecture
 
@@ -52,7 +74,7 @@ Set `EXPO_PUBLIC_API_BASE_URL` as described in [`mobile-ui/TeamApp/NETWORKING.md
 
 ## Current release position
 
-The backend passes the current isolated automated suite. The mobile implementation is present but still needs lint/typecheck cleanup and device/simulator validation. This repository should currently be presented as a demonstration-ready prototype, not a production release.
+The backend passes the current isolated automated suite. The mobile implementation is present but still needs lint/typecheck cleanup and device/simulator validation. This repository is a demonstration-ready prototype, not a production release.
 
 ## Team responsibility
 
@@ -63,4 +85,4 @@ The backend passes the current isolated automated suite. The mobile implementati
 | Ensuring GitHub is working | Joshua Adams |
 | Maintaining documentation | Thu Dong |
 | Creating and displaying presentations | Luce DeWitt |
-| Submitting team assignments | Luce Dewitt, Lincoln Hanks |
+| Submitting team assignments | Luce Dewitt|
