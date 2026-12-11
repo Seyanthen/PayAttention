@@ -101,9 +101,13 @@ What can be Improved?
 
 - Using AI context files consistently: keeping context files and project docs up to date and use them consistently.
 - Update AI AGENTS.md: Agents were created at the beginning of the project and unmodified since then (created redundant prompts to AI)
+- Deleting: only removes, doesn't undo fully (ex. removing a transaction doesn't get the money back)
+- Loading: pages load slowly, especially when adding data.
 
 Future Plans for this Project?
 
 - Light/Dark Theme
 - User authentication: user signup
 - Plaid integration: bank account sync
+- Goals: remove when completed, add a celebration
+- Cleaner graphs and visualizations of data
