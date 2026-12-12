@@ -85,6 +85,8 @@ def account_transactions(user, account: Account):
 
 def account_balance_minor(account: Account) -> int:
     """Return the authoritative account balance in integer minor units."""
+    # Transfers affect both accounts, while adjustments explicitly indicate
+    # whether they increase or decrease the selected account's balance.
     totals = Transaction.objects.filter(Q(account=account) | Q(transfer_account=account)).aggregate(
         incoming=Coalesce(Sum("amount_minor", filter=Q(account=account, transaction_type=Transaction.TransactionType.INCOME)), Value(0)),
         expenses=Coalesce(Sum("amount_minor", filter=Q(account=account, transaction_type=Transaction.TransactionType.EXPENSE)), Value(0)),
@@ -168,6 +170,8 @@ def budget_spent_minor(budget: Budget) -> int:
 def budget_spent_minor_for_period(budget: Budget, period_start: date, period_end: date) -> int:
     """Return expense totals for the inclusive overlap of two periods."""
 
+    # Only the dates shared by the budget and requested period count toward the
+    # result; budgets with no overlap have no applicable spending.
     start = max(budget.period_start, period_start)
     end = min(budget.period_end, period_end)
     if end < start:
@@ -209,7 +213,8 @@ def financial_summary(user, period_start: date, period_end: date) -> dict:
     }
 
 
-# transactions for budget table 
+# Transactions shown in a budget table are the same expense records used for
+# the budget's spent total, ordered chronologically for display.
 
 def budget_transactions(budget: Budget):
     """Return expense transactions counted toward a budget."""
@@ -282,6 +287,8 @@ def monthly_report(user, period_start: date, period_end: date) -> dict:
     current = period_start.replace(day=1)
     last = period_end.replace(day=1)
     while current <= last:
+        # Include months with no transactions so report consumers receive a
+        # continuous timeline for the requested period.
         row = by_month.get(current, {})
         income = int(row.get("income_minor", 0))
         expenses = int(row.get("expenses_minor", 0))
@@ -372,7 +379,8 @@ def goal_progress(goal: Goal) -> dict:
     target = goal.target_amount_minor
     return {"current_amount_minor": current, "remaining_amount_minor": max(target - current, 0), "progress_percent": float((Decimal(current * 100) / Decimal(target)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))}
 
-# IMPORTING TRANSACTION (validate transaction rows from the csv file)
+# Import transactions after validating each row so one malformed row does not
+# prevent the caller from seeing the rest of the file's validation results.
 def import_transactions(user, file_obj):
     """
     Import transactions from a CSV file.
@@ -384,6 +392,7 @@ def import_transactions(user, file_obj):
 
     file_content = file_obj.read()
 
+    # utf-8-sig removes an optional BOM commonly added by spreadsheet exports.
     if isinstance(file_content, bytes):
         file_content = file_content.decode("utf-8-sig")
     else:
@@ -480,6 +489,8 @@ def import_transactions(user, file_obj):
             note,
         )
 
+        # Check both the current file and the database so re-importing the same
+        # CSV does not create duplicate transactions.
         duplicate_exists = Transaction.objects.filter(
             owner=user,
             account=account,
@@ -511,6 +522,7 @@ def import_transactions(user, file_obj):
             )
         )
 
+    # Insert all valid rows as one database operation after validation is done.
     with db_transaction.atomic():
         Transaction.objects.bulk_create(valid_rows)
 

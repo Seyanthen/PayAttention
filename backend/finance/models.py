@@ -4,6 +4,8 @@ from django.db import models
 
 
 class TimeStampedModel(models.Model):
+    # Shared audit fields keep creation and last-update times consistent across
+    # all finance records without repeating the field definitions.
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -23,6 +25,8 @@ class Account(TimeStampedModel):
     name = models.CharField(max_length=100)
     account_type = models.CharField(max_length=20, choices=AccountType.choices, default=AccountType.CHECKING)
     currency = models.CharField(max_length=3, default="USD")
+    # Monetary values are stored as integer minor units (for example, cents)
+    # to avoid floating-point rounding errors.
     opening_balance_minor = models.BigIntegerField(default=0)
     is_archived = models.BooleanField(default=False)
 
@@ -67,6 +71,8 @@ class Transaction(TimeStampedModel):
     occurred_on = models.DateField()
     merchant = models.CharField(max_length=160, blank=True)
     note = models.TextField(blank=True)
+    # For transfers, ``account`` is the source and this field is the destination.
+    # It remains optional for income, expense, and adjustment transactions.
     transfer_account = models.ForeignKey(Account, on_delete=models.PROTECT, null=True, blank=True, related_name="incoming_transfers")
 
     class Meta:
@@ -84,6 +90,7 @@ class Budget(TimeStampedModel):
     currency = models.CharField(max_length=3, default="USD")
 
     class Meta:
+        # A budget must describe a valid inclusive date range.
         constraints = [models.CheckConstraint(condition=models.Q(period_end__gte=models.F("period_start")), name="budget_end_on_or_after_start")]
         indexes = [models.Index(fields=["owner", "period_start", "period_end"])]
         ordering = ["-period_start", "name"]
@@ -92,6 +99,8 @@ class Goal(TimeStampedModel):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="goals")
     name = models.CharField(max_length=120)
     target_amount_minor = models.BigIntegerField(db_column="target_amount", validators=[MinValueValidator(1)])
+    # Kept for compatibility with the original database schema; progress is
+    # calculated from GoalContribution records by the service layer.
     legacy_current_amount = models.BigIntegerField(db_column="current_amount", default=0, editable=False)
     target_date = models.DateField(null=True, blank=True)
     currency = models.CharField(max_length=3, default="USD")
