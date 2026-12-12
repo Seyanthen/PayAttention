@@ -12,6 +12,7 @@ import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function TabTwoScreen() {
+  // Settings currently hosts the app appearance and preference surface.
   const safeAreaInsets = useSafeAreaInsets();
   const insets = {
     ...safeAreaInsets,

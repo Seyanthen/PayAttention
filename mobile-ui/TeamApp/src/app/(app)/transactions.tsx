@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import {
   Keyboard,
@@ -44,6 +45,7 @@ type TransactionFilters = {
 const initialTransactions: Transaction[] = [];
 
 export default function TransactionsScreen() {
+  // Shared stores keep transaction changes reflected in goals, budgets, and balances.
   const isMounted = useRef(true);
   const goals = useSyncExternalStore(subscribeToGoals, getGoals, getGoals);
   const budgets = useSyncExternalStore(subscribeToBudgets, getBudgets, getBudgets);
@@ -72,19 +74,25 @@ export default function TransactionsScreen() {
   const [transferAccount, setTransferAccount] = useState('');
   const [fieldErrors, setFieldErrors] = useState<ValidationErrors>({});
   const [isSavingTransaction, setIsSavingTransaction] = useState(false);
+  const filtersRef = useRef(filters);
 
   useEffect(() => () => {
     isMounted.current = false;
   }, []);
 
+  useEffect(() => {
+    filtersRef.current = filters;
+  }, [filters]);
+
   function transactionFromApi(row: ApiTransaction, accountRows: Lookup[], categoryRows: Lookup[]): Transaction {
+    // Normalize backend IDs and minor-unit amounts into the display model used here.
     return {
       id: row.id,
       merchant: row.merchant || 'Untitled transaction',
       amount: row.amount_minor,
       category: categoryRows.find((item) => item.id === row.category)?.name ?? 'Uncategorized',
       categoryId: row.category === null ? undefined : String(row.category),
-      account: accountRows.find((item) => item.id === row.account)?.name ?? `Account ${row.account}`,
+      account: row.account === null ? row.account_name ?? 'Deleted account' : accountRows.find((item) => item.id === row.account)?.name ?? `Account ${row.account}`,
       date: row.occurred_on,
       timestamp: row.created_at ?? row.occurred_on,
       notes: row.note,
@@ -94,6 +102,7 @@ export default function TransactionsScreen() {
   }
 
   function queryFor(nextFilters = filters) {
+    // Build only supported server filters; goal entries remain local projections.
     const query = new URLSearchParams();
     if (nextFilters.search.trim()) query.set('search', nextFilters.search.trim());
     if (nextFilters.account) query.set('account', nextFilters.account);
@@ -113,6 +122,7 @@ export default function TransactionsScreen() {
     else setIsInitialLoading(true);
     setLoadError('');
     try {
+      // Load related lookups alongside transactions so labels can be resolved once.
       const suffix = queryFor(nextFilters);
       const [transactionResponse, accountResponse, categoryResponse] = await Promise.all([
         authenticatedGet(`/transactions/${suffix ? `?${suffix}` : ''}`),
@@ -154,14 +164,11 @@ export default function TransactionsScreen() {
     }
   }
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      void loadTransactions(false);
-    }, 0);
-    return () => clearTimeout(timer);
-    // This is intentionally a one-time initial fetch; later fetches use explicit user actions.
+  useFocusEffect(useCallback(() => {
+    void loadTransactions(true, filtersRef.current);
+    // The ref keeps the current filters without rerunning the focus effect for every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, []));
 
   const applyFilters = () => {
     const nextErrors = validateTransactionFilters(filters);
@@ -209,6 +216,7 @@ export default function TransactionsScreen() {
   };
 
   const saveTransaction = async () => {
+    // Validate before mutating any local store or sending a request.
     if (isSavingTransaction) return;
     setIsSavingTransaction(true);
 
@@ -229,12 +237,13 @@ export default function TransactionsScreen() {
       const amountMinor = parseDollarAmountToMinorUnits(amount);
       if (amountMinor === undefined) return;
       let contributionId: number | undefined;
-      if (kind === 'goal') {
-        const goal = goals.find((item) => item.id === category);
-        if (!goal) {
-          setFieldErrors({ category: 'Select a savings goal.' });
-          return;
-        }
+      const goal = kind === 'goal' ? goals.find((item) => item.id === category) : undefined;
+      if (kind === 'goal' && !goal) {
+        setFieldErrors({ category: 'Select a savings goal.' });
+        return;
+      }
+      closeModal();
+      if (kind === 'goal' && goal) {
         try {
           contributionId = await addGoalContribution(goal.id, amountMinor);
         } catch (error) {
@@ -275,14 +284,12 @@ export default function TransactionsScreen() {
           } catch {
             // The transaction is already persisted; the next account refresh will reconcile balances.
           }
-          closeModal();
           return;
         }
 
         if (!isMockAuthenticated()) {
           // Goal contributions have their own backend resource; they are not
           // transaction records and must not be persisted in local storage.
-          closeModal();
           return;
         }
 
@@ -294,7 +301,6 @@ export default function TransactionsScreen() {
         setFieldErrors({ account: getApiErrorMessage(error, 'Unable to save the transaction.') });
         return;
       }
-      closeModal();
     } finally {
       setIsSavingTransaction(false);
     }
@@ -310,6 +316,7 @@ export default function TransactionsScreen() {
   };
 
   const performDelete = async (transaction: Transaction) => {
+    // Remove the backend record first, then roll back its related local effects.
     try {
       const isLocal = isMockAuthenticated() && getLocalTransactions().some((item) => item.id === transaction.id);
       if (isLocal) {
@@ -331,6 +338,7 @@ export default function TransactionsScreen() {
   };
 
   const importTransactions = () => {
+    // Import/export is intentionally kept behind the same modal as its date range.
     setIsImportExportVisible(false);
     Alert.alert('Import transactions', 'Transaction import is not available yet.');
   };
@@ -520,6 +528,7 @@ function transactionSign(transaction: Transaction) {
 }
 
 function applyAccountBalanceChanges(transaction: Transaction, multiplier: 1 | -1) {
+  // Reversing a transaction uses the same signed delta with the opposite multiplier.
   const amount = transaction.amount * multiplier;
   if (transaction.kind === 'transfer') {
     adjustAccountBalance(transaction.account, -amount);

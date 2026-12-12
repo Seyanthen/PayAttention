@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   Keyboard,
@@ -13,6 +13,7 @@ import {
   View,
   ActivityIndicator,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { formatMinorUnitsAsDollars, parseDollarAmountToMinorUnits, required, validatePositiveDollarAmount } from '@/services/validation';
 import { AndroidScreenSafeArea } from '@/components/android-screen-safe-area';
 import { ApiAccount, createAccount, deleteAccount as deleteAccountRequest, getAccounts, getApiErrorMessage, updateAccount } from '@/services/api';
@@ -22,6 +23,7 @@ import { BrandColors } from '@/constants/theme';
 type ModalMode = 'details' | 'edit' | 'add';
 
 export default function AccountsScreen() {
+  // Account data is shared with transactions so balance changes stay consistent.
   const accounts = useSyncExternalStore(subscribeToAccounts, getSharedAccounts, getSharedAccounts);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -38,23 +40,27 @@ export default function AccountsScreen() {
     isMounted.current = false;
   }, []);
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const rows = await getAccounts();
-        if (!isMounted.current) return;
-        // A successful server response is authoritative. Replace any persisted
-        // local snapshot so cached balances cannot override backend balances.
-        replaceAccounts(rows.filter((row) => !row.is_archived).map(accountFromApi));
-      } catch (error) {
-        // Keep the existing hard-coded accounts available for testing bypass and offline use.
-        if (isMounted.current) setLoadError(getApiErrorMessage(error, 'Unable to load accounts.'));
-      } finally {
-        if (isMounted.current) setIsLoading(false);
-      }
-    };
-    void load();
+  const loadAccounts = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError('');
+    try {
+      // The API response replaces the cached snapshot whenever it is available.
+      const rows = await getAccounts();
+      if (!isMounted.current) return;
+      // A successful server response is authoritative. Replace any persisted
+      // local snapshot so cached balances cannot override backend balances.
+      replaceAccounts(rows.filter((row) => !row.is_archived).map(accountFromApi));
+    } catch (error) {
+      // Keep the existing hard-coded accounts available for testing bypass and offline use.
+      if (isMounted.current) setLoadError(getApiErrorMessage(error, 'Unable to load accounts.'));
+    } finally {
+      if (isMounted.current) setIsLoading(false);
+    }
   }, []);
+
+  useFocusEffect(useCallback(() => {
+    void loadAccounts();
+  }, [loadAccounts]));
 
   const openDetails = (account: SharedAccount) => {
     setSelectedAccount(account);
@@ -111,6 +117,7 @@ export default function AccountsScreen() {
   };
 
   const saveAccount = async () => {
+    // Add and edit use different payloads: only new accounts accept an opening balance.
     const nextErrors = {
       name: required(name, 'Account name'),
       ...(modalMode === 'add' ? { balance: validatePositiveDollarAmount(balance, 'Balance') } : {}),
@@ -313,6 +320,7 @@ function formatCurrency(value: number) {
 }
 
 function accountFromApi(account: ApiAccount): SharedAccount {
+  // Keep API-to-store mapping in one place for all account mutations.
   return {
     id: account.id,
     name: account.name,

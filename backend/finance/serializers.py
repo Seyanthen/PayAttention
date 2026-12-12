@@ -62,10 +62,19 @@ class CategorySerializer(serializers.ModelSerializer):
 
 
 class TransactionSerializer(serializers.ModelSerializer):
+    account_name = serializers.SerializerMethodField()
+    transfer_account_name = serializers.SerializerMethodField()
+
     class Meta:
         model = Transaction
-        fields = ["id", "account", "category", "transaction_type", "adjustment_direction", "amount_minor", "currency", "occurred_on", "merchant", "note", "transfer_account", "created_at", "updated_at"]
+        fields = ["id", "account", "account_name", "category", "transaction_type", "adjustment_direction", "amount_minor", "currency", "occurred_on", "merchant", "note", "transfer_account", "transfer_account_name", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_account_name(self, transaction):
+        return transaction.account.name if transaction.account else transaction.account_name
+
+    def get_transfer_account_name(self, transaction):
+        return transaction.transfer_account.name if transaction.transfer_account else transaction.transfer_account_name
 
     def validate(self, attrs):
         user = _request_user(self)
@@ -74,6 +83,9 @@ class TransactionSerializer(serializers.ModelSerializer):
         category = attrs.get("category", getattr(self.instance, "category", None))
         transfer_account = attrs.get("transfer_account", getattr(self.instance, "transfer_account", None))
         adjustment_direction = attrs.get("adjustment_direction", getattr(self.instance, "adjustment_direction", None))
+
+        if self.instance is None and account is None:
+            raise serializers.ValidationError({"account": "Transactions require an account."})
 
         _validate_owned(account, user, "account")
         _validate_owned(category, user, "category")

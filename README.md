@@ -4,9 +4,31 @@ Pay Attention is a financial tracking and budgeting prototype for college studen
 
 For the current completion assessment, verification evidence, and release blockers, see [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
+## Software Features
+
+* [x] User authentication and secure access
+* [x] Financial dashboard
+* [x] Account management
+* [x] Income and expense tracking
+* [x] Transaction categorization
+* [x] Transfer tracking between accounts
+* [x] Recurring transactions
+* [x] Transaction import and CSV export
+* [x] Budget tracking
+* [x] Budget analysis and performance reports
+* [x] Spending and cash-flow reports
+* [x] Savings goals and contributions
+* [x] Account balance adjustments
+* [x] Data validation and error handling
+* [x] User-specific data privacy and ownership
+* [x] Settings and account management
+
 ## Team
 
 Joshua Adams, Luce Dewitt, Jack Edwards, Thu Dong, Lincoln Hanks
+
+### Team Communication
+Microsoft Teams
 
 ## Architecture
 
@@ -52,7 +74,7 @@ Set `EXPO_PUBLIC_API_BASE_URL` as described in [`mobile-ui/TeamApp/NETWORKING.md
 
 ## Current release position
 
-The backend passes the current isolated automated suite. The mobile implementation is present but still needs lint/typecheck cleanup and device/simulator validation. This repository should currently be presented as a demonstration-ready prototype, not a production release.
+The backend passes the current isolated automated suite. The mobile implementation is present but still needs lint/typecheck cleanup and device/simulator validation. This repository is a demonstration-ready prototype, not a production release.
 
 ## Team responsibility
 
@@ -63,4 +85,29 @@ The backend passes the current isolated automated suite. The mobile implementati
 | Ensuring GitHub is working | Joshua Adams |
 | Maintaining documentation | Thu Dong |
 | Creating and displaying presentations | Luce DeWitt |
-| Submitting team assignments | Luce Dewitt, Lincoln Hanks |
+| Submitting team assignments | Luce Dewitt|
+
+## Reflections
+	
+Spend at least 20 minutes as a team for a retrospection meeting (also called a lessons-learned meeting).  Identify at least 4 things for each of these questions:
+What the team Learned?
+
+- GitHub workflow: branching, opening and reviewing PRs, and merging code safely. 
+- Working with AI: engineering effective prompts, debugging code, QA testing, and creating context files (AGENTS.md, skills.md) to guide AI tools.
+- Full-stack architecture: how the frontend, backend, and database communicate in a real-world application
+- Environment Configuration: how to use unfamiliar project architecture and languages
+
+What can be Improved?
+
+- Using AI context files consistently: keeping context files and project docs up to date and use them consistently.
+- Update AI AGENTS.md: Agents were created at the beginning of the project and unmodified since then (created redundant prompts to AI)
+- Deleting: only removes, doesn't undo fully (ex. removing a transaction doesn't get the money back)
+- Loading: pages load slowly, especially when adding data.
+
+Future Plans for this Project?
+
+- Light/Dark Theme
+- User authentication: user signup
+- Plaid integration: bank account sync
+- Goals: remove when completed, add a celebration
+- Cleaner graphs and visualizations of data

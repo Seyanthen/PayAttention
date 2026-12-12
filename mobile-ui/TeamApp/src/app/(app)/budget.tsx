@@ -24,6 +24,7 @@ import { addBudget, deleteBudget, formatBudgetMonth, getBudgets, getBudgetMonthW
 const formatCurrency = (amount: number) => formatMinorUnitsAsDollars(amount);
 
 export default function BudgetScreen() {
+  // Budgets are grouped by month; the selected month controls totals and editing.
   const theme = useTheme();
   const budgets = useSyncExternalStore(subscribeToBudgets, getBudgets, getBudgets);
   const months = getBudgetMonthWindow();
@@ -56,6 +57,7 @@ export default function BudgetScreen() {
   const openEditModal = (category: BudgetCategory) => { setEditingId(category.id); setName(category.name); setLimit((category.limit / 100).toFixed(2)); setRecurring(category.recurring); setError(''); setIsModalVisible(true); };
 
   const saveBudget = async () => {
+    // Convert user-facing dollar input back to minor units before persistence.
     if (isSaving) return;
     const trimmedName = name.trim();
     const limitAmount = parseDollarAmountToMinorUnits(limit);

@@ -1,12 +1,14 @@
-import { NativeTabs } from 'expo-router/unstable-native-tabs';
+import { NativeTabs } from 'expo-router/native-tabs';
 
 import { BrandColors, Colors } from '@/constants/theme';
 
+// The native tab bar is the entry point for the authenticated app routes.
 export default function AppTabs() {
   const colors = Colors.light;
 
   return (
     <NativeTabs
+      // Keep the tab bar aligned with the light theme used by the app screens.
       backgroundColor={colors.background}
       indicatorColor={colors.backgroundElement}
       tintColor={BrandColors.primary}

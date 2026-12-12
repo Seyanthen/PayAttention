@@ -309,7 +309,8 @@ export async function deleteAccount(id: number): Promise<void> {
 
 export type ApiTransaction = {
   id: number;
-  account: number;
+  account: number | null;
+  account_name?: string;
   category: number | null;
   transaction_type: 'income' | 'expense' | 'transfer' | 'adjustment';
   adjustment_direction?: 'increase' | 'decrease' | null;
@@ -319,6 +320,7 @@ export type ApiTransaction = {
   merchant: string;
   note: string;
   transfer_account?: number | null;
+  transfer_account_name?: string;
   created_at?: string;
   updated_at?: string;
 };

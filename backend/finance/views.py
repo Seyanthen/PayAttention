@@ -45,6 +45,12 @@ class AccountViewSet(OwnedModelViewSet):
     queryset = Account.objects.all()
     serializer_class = AccountSerializer
 
+    def perform_destroy(self, instance):
+        with db_transaction.atomic():
+            Transaction.objects.filter(account=instance).update(account=None, account_name=instance.name)
+            Transaction.objects.filter(transfer_account=instance).update(transfer_account=None, transfer_account_name=instance.name)
+            instance.delete()
+
     def retrieve(self, request, *args, **kwargs):
         response = super().retrieve(request, *args, **kwargs)
         response.data["balance_minor"] = account_balance_minor(self.get_object())
