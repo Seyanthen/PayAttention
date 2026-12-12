@@ -12,6 +12,8 @@ class Command(BaseCommand):
 
     @db_transaction.atomic
     def handle(self, *args, **options):
+        # The whole seed runs in one transaction so a failed setup does not
+        # leave behind only part of the demo dataset.
         User = get_user_model()
         user, created = User.objects.get_or_create(
             username="demo-user",
@@ -87,6 +89,8 @@ class Command(BaseCommand):
                 "merchant": "Transit pass",
             },
         ]
+        # get_or_create makes the command safe to run repeatedly in a shared
+        # development database.
         for data in transactions:
             Transaction.objects.get_or_create(owner=user, **data)
 

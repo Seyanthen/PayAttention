@@ -85,6 +85,8 @@ def account_transactions(user, account: Account):
 
 def account_balance_minor(account: Account) -> int:
     """Return the authoritative account balance in integer minor units."""
+    # Aggregate each ledger effect separately so transfers and balance
+    # adjustments contribute with the correct sign.
     totals = Transaction.objects.filter(Q(account=account) | Q(transfer_account=account)).aggregate(
         incoming=Coalesce(Sum("amount_minor", filter=Q(account=account, transaction_type=Transaction.TransactionType.INCOME)), Value(0)),
         expenses=Coalesce(Sum("amount_minor", filter=Q(account=account, transaction_type=Transaction.TransactionType.EXPENSE)), Value(0)),
@@ -125,6 +127,8 @@ def user_total_assets_minor(user) -> int:
 
 
 def _user_transaction_total_minor(user, transaction_type: str, period_start: date | None = None, period_end: date | None = None) -> int:
+    # Every metric starts with the owner filter; date filters are optional so
+    # callers can request either lifetime or period totals.
     transactions = Transaction.objects.filter(owner=user, transaction_type=transaction_type)
     if period_start is not None:
         transactions = transactions.filter(occurred_on__gte=period_start)
@@ -146,6 +150,8 @@ def expenses_minor(user, period_start: date | None = None, period_end: date | No
 
 
 def monthly_income_minor(user, year: int, month: int) -> int:
+    # Construct explicit calendar boundaries so the final day of the month is
+    # included, including February in leap years.
     start = date(year, month, 1)
     end = date(year, month, monthrange(year, month)[1])
     return income_minor(user, start, end)
@@ -181,6 +187,8 @@ def budget_spent_minor_for_period(budget: Budget, period_start: date, period_end
 
 
 def spending_summary(user, period_start: date, period_end: date) -> dict:
+    # Group in the database to keep the response compact and to avoid loading
+    # every individual expense into application memory.
     rows = Transaction.objects.filter(
         owner=user,
         occurred_on__gte=period_start,
@@ -268,6 +276,8 @@ def _report_transactions(user, period_start, period_end):
 
 
 def monthly_report(user, period_start: date, period_end: date) -> dict:
+    # The query supplies months that have activity; the loop below fills in
+    # quiet months so charts receive a continuous timeline.
     rows = _report_transactions(user, period_start, period_end).annotate(
         month=TruncMonth("occurred_on")
     ).values("month").annotate(
@@ -292,6 +302,8 @@ def monthly_report(user, period_start: date, period_end: date) -> dict:
 
 
 def category_report(user, period_start: date, period_end: date) -> dict:
+    # Percentages are calculated with Decimal and rounded only for the API
+    # response, preserving accurate integer minor-unit totals underneath.
     rows = Transaction.objects.filter(owner=user, occurred_on__gte=period_start, occurred_on__lte=period_end, transaction_type=Transaction.TransactionType.EXPENSE).values("category_id", "category__name").annotate(total_minor=Sum("amount_minor")).order_by("category__name", "category_id")
     categories = [{"category_id": row["category_id"], "category_name": row["category__name"] or "Uncategorized", "total_minor": int(row["total_minor"])} for row in rows]
     total = sum(row["total_minor"] for row in categories)
@@ -317,6 +329,7 @@ def budget_performance_report(user, period_start: date, period_end: date) -> dic
     period. The aggregate totals are calculated from the same per-budget rows
     returned to the caller so the dashboard values stay consistent.
     """
+    # A budget is relevant when its date range overlaps the requested range.
     budgets = list(Budget.objects.filter(owner=user, period_start__lte=period_end, period_end__gte=period_start).select_related("category"))
     category_ids = {budget.category_id for budget in budgets}
     spent_rows = Transaction.objects.filter(owner=user, category_id__in=category_ids, transaction_type=Transaction.TransactionType.EXPENSE, occurred_on__gte=period_start, occurred_on__lte=period_end).values("category_id", "occurred_on").annotate(total_minor=Sum("amount_minor")) if category_ids else []
@@ -365,6 +378,8 @@ def budget_performance_report(user, period_start: date, period_end: date) -> dic
 
 
 def goal_progress(goal: Goal) -> dict:
+    # Prefer an annotated value when the caller already loaded one; otherwise
+    # calculate progress directly from the contribution rows.
     current = getattr(goal, "current_amount_minor", None)
     if current is None:
         current = goal.contributions.aggregate(total=Coalesce(Sum("amount_minor"), Value(0), output_field=IntegerField()))["total"]
@@ -389,6 +404,8 @@ def import_transactions(user, file_obj):
     else:
         file_content = file_content.lstrip("\ufeff")
 
+    # DictReader lets us validate each row by named column while preserving
+    # the original row number for useful error messages.
     reader = csv.DictReader(io.StringIO(file_content))
 
     required_columns = {
@@ -511,6 +528,8 @@ def import_transactions(user, file_obj):
             )
         )
 
+    # Insert only after the complete file has been validated. This prevents a
+    # partially imported file if a later row is malformed.
     with db_transaction.atomic():
         Transaction.objects.bulk_create(valid_rows)
 

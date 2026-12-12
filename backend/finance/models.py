@@ -4,6 +4,8 @@ from django.db import models
 
 
 class TimeStampedModel(models.Model):
+    # Keeping timestamps on a shared abstract model avoids repeating these
+    # audit fields on every finance record.
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -12,6 +14,7 @@ class TimeStampedModel(models.Model):
 
 
 class Account(TimeStampedModel):
+    """A money account owned by one user, such as checking or savings."""
     class AccountType(models.TextChoices):
         CASH = "cash", "Cash"
         CHECKING = "checking", "Checking"
@@ -23,6 +26,8 @@ class Account(TimeStampedModel):
     name = models.CharField(max_length=100)
     account_type = models.CharField(max_length=20, choices=AccountType.choices, default=AccountType.CHECKING)
     currency = models.CharField(max_length=3, default="USD")
+    # Amounts are stored as integer minor units (for example, cents) so
+    # balance calculations never depend on floating-point rounding.
     opening_balance_minor = models.BigIntegerField(default=0)
     is_archived = models.BooleanField(default=False)
 
@@ -32,6 +37,7 @@ class Account(TimeStampedModel):
 
 
 class Category(TimeStampedModel):
+    """User-defined income or expense label used by transactions and budgets."""
     class CategoryType(models.TextChoices):
         INCOME = "income", "Income"
         EXPENSE = "expense", "Expense"
@@ -47,6 +53,7 @@ class Category(TimeStampedModel):
 
 
 class Transaction(TimeStampedModel):
+    """An immutable-style ledger entry used to derive account balances."""
     class TransactionType(models.TextChoices):
         INCOME = "income", "Income"
         EXPENSE = "expense", "Expense"
@@ -67,6 +74,9 @@ class Transaction(TimeStampedModel):
     occurred_on = models.DateField()
     merchant = models.CharField(max_length=160, blank=True)
     note = models.TextField(blank=True)
+    # Transfers reference both endpoints; the source is ``account`` and the
+    # destination is ``transfer_account``. Other transaction types leave this
+    # field empty.
     transfer_account = models.ForeignKey(Account, on_delete=models.PROTECT, null=True, blank=True, related_name="incoming_transfers")
 
     class Meta:
@@ -75,6 +85,7 @@ class Transaction(TimeStampedModel):
 
 
 class Budget(TimeStampedModel):
+    """Spending limit for an expense category over an inclusive date range."""
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="budgets")
     category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="budgets")
     name = models.CharField(max_length=120)
@@ -89,6 +100,7 @@ class Budget(TimeStampedModel):
         ordering = ["-period_start", "name"]
 
 class Goal(TimeStampedModel):
+    """Savings target whose current progress is calculated from contributions."""
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="goals")
     name = models.CharField(max_length=120)
     target_amount_minor = models.BigIntegerField(db_column="target_amount", validators=[MinValueValidator(1)])
@@ -102,6 +114,7 @@ class Goal(TimeStampedModel):
 
 
 class GoalContribution(TimeStampedModel):
+    """A dated deposit toward a savings goal."""
     goal = models.ForeignKey(Goal, on_delete=models.CASCADE, related_name="contributions")
     amount_minor = models.BigIntegerField(validators=[MinValueValidator(1)])
     contributed_on = models.DateField(db_column="contribution_date")
@@ -111,6 +124,7 @@ class GoalContribution(TimeStampedModel):
 
 
 class RecurringTransaction(TimeStampedModel):
+    """A schedule that can be advanced for future income or expenses."""
     class TransactionType(models.TextChoices):
         INCOME = "income", "Income"
         EXPENSE = "expense", "Expense"

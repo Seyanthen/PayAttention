@@ -23,12 +23,16 @@ from .services import account_balance_minor, advance_recurring_transaction, budg
 
 
 class OwnedModelViewSet(viewsets.ModelViewSet):
+    """Shared owner scoping for CRUD endpoints backed by user-owned models."""
     permission_classes = [permissions.IsAuthenticated, IsOwner]
 
     def perform_create(self, serializer):
+        # The owner comes from authentication, never from request payload data.
         serializer.save(owner=self.request.user)
 
     def get_queryset(self):
+        # Filtering before object lookup also prevents detail routes from
+        # revealing whether another user's record exists.
         return self.queryset.filter(owner=self.request.user)
 
     def list(self, request, *args, **kwargs):
@@ -46,6 +50,8 @@ class AccountViewSet(OwnedModelViewSet):
     serializer_class = AccountSerializer
 
     def retrieve(self, request, *args, **kwargs):
+        # Balance is derived from ledger entries, so the response reflects the
+        # same authoritative calculation used by reports.
         response = super().retrieve(request, *args, **kwargs)
         response.data["balance_minor"] = account_balance_minor(self.get_object())
         return response
@@ -55,6 +61,7 @@ class AccountViewSet(OwnedModelViewSet):
         account = self.get_object()
         adjustment = BalanceAdjustmentSerializer(data=request.data, context={"request": request, "account": account})
         adjustment.is_valid(raise_exception=True)
+        # Keep corrections in the ledger so every balance change is auditable.
         Transaction.objects.create(
             owner=request.user,
             account=account,
@@ -69,6 +76,8 @@ class AccountViewSet(OwnedModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="set-balance")
     def set_balance(self, request, *args, **kwargs):
+        # Lock the row while calculating and recording the delta to avoid
+        # competing balance corrections overwriting one another.
         with db_transaction.atomic():
             account = get_object_or_404(
                 Account.objects.select_for_update(),
@@ -131,6 +140,7 @@ class TransactionViewSet(OwnedModelViewSet):
         return int(value)
 
     def get_queryset(self):
+        # Begin with owner-scoped records, then apply validated query filters.
         queryset = super().get_queryset()
         params = self.request.query_params
 
@@ -262,6 +272,8 @@ class GoalViewSet(OwnedModelViewSet):
         return super().get_queryset().annotate(current_amount_minor=Coalesce(Sum("contributions__amount_minor"), Value(0), output_field=IntegerField()))
 
     def _response_data(self, goal):
+        # Use the same derived progress fields for list, detail, and mutation
+        # responses so clients do not see conflicting representations.
         data = self.get_serializer(goal).data
         data.update(goal_progress(goal))
         return data
@@ -312,10 +324,13 @@ class GoalViewSet(OwnedModelViewSet):
 
 
 def _month_bounds(month: date) -> tuple[date, date]:
+    """Return the first and last calendar day of a month."""
     return month.replace(day=1), month.replace(day=monthrange(month.year, month.month)[1])
 
 
 def _budget_period_response(user, period_start: date, period_end: date) -> dict:
+    # Reuse one response builder so current, window, and month-specific budget
+    # endpoints keep identical overlap and total semantics.
     budgets = Budget.objects.filter(
         owner=user,
         period_start__lte=period_end,
@@ -541,6 +556,8 @@ def import_transactions_view(request):
     return Response(result, status=status.HTTP_200_OK)
 
 def _report_dates(request):
+    # Reports share one strict parser so every endpoint uses the same date
+    # format and inclusive range semantics.
     try:
         start_value = request.query_params["start"]
         end_value = request.query_params["end"]

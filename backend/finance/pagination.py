@@ -8,6 +8,8 @@ class OptionalLimitOffsetPagination(LimitOffsetPagination):
     max_limit = 100
 
     def paginate_queryset(self, queryset, request, view=None):
+        # Existing clients expect a plain list. Pagination is opt-in so adding
+        # this class does not change the response shape for those clients.
         if "limit" not in request.query_params and "offset" not in request.query_params:
             return None
         return super().paginate_queryset(queryset, request, view)

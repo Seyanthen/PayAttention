@@ -4,6 +4,8 @@ from rest_framework.authtoken.views import obtain_auth_token
 
 
 urlpatterns = [
+    # Keep both versioned and legacy authentication paths during the API
+    # transition; both resolve to the same token endpoint.
     path("admin/", admin.site.urls),
     path("api/v1/auth/token/", obtain_auth_token, name="auth-token"),
     path("api/v1/", include("finance.urls")),

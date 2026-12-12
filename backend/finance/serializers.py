@@ -11,6 +11,7 @@ _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 
 
 def _normalize_currency(value):
+    # Normalize before validating so equivalent inputs are stored consistently.
     value = value.strip().upper()
     if not _CURRENCY_RE.fullmatch(value):
         raise serializers.ValidationError("Currency must be a three-letter ISO code, such as USD.")
@@ -23,11 +24,13 @@ def _request_user(serializer):
 
 
 def _validate_owned(value, user, field_name):
+    # Related-object IDs are user input, so ownership must be checked explicitly.
     if value is not None and value.owner_id != getattr(user, "id", None):
         raise serializers.ValidationError({field_name: "You can only use records that you own."})
 
 
 class AccountSerializer(serializers.ModelSerializer):
+    """Validate account input and expose its calculated current balance."""
     balance_minor = serializers.SerializerMethodField()
 
     class Meta:
@@ -62,6 +65,7 @@ class CategorySerializer(serializers.ModelSerializer):
 
 
 class TransactionSerializer(serializers.ModelSerializer):
+    """Validate relationships and rules for each ledger transaction type."""
     class Meta:
         model = Transaction
         fields = ["id", "account", "category", "transaction_type", "adjustment_direction", "amount_minor", "currency", "occurred_on", "merchant", "note", "transfer_account", "created_at", "updated_at"]
@@ -75,10 +79,13 @@ class TransactionSerializer(serializers.ModelSerializer):
         transfer_account = attrs.get("transfer_account", getattr(self.instance, "transfer_account", None))
         adjustment_direction = attrs.get("adjustment_direction", getattr(self.instance, "adjustment_direction", None))
 
+        # Check all related records before applying transaction-specific rules.
         _validate_owned(account, user, "account")
         _validate_owned(category, user, "category")
         _validate_owned(transfer_account, user, "transfer_account")
 
+        # Transfers need a distinct destination; adjustments use a direction
+        # and cannot also carry category or transfer metadata.
         if transaction_type == Transaction.TransactionType.TRANSFER and not transfer_account:
             raise serializers.ValidationError({"transfer_account": "Transfers require a destination account."})
         if transaction_type != Transaction.TransactionType.TRANSFER and transfer_account:
@@ -127,6 +134,7 @@ class SetBalanceSerializer(serializers.Serializer):
 
 
 class BudgetSerializer(serializers.ModelSerializer):
+    """Validate expense budgets and expose whether they continue next month."""
     is_continuing = serializers.SerializerMethodField()
     class Meta:
         model = Budget
@@ -153,6 +161,8 @@ class BudgetSerializer(serializers.ModelSerializer):
         return _normalize_currency(value)
 
     def get_is_continuing(self, budget):
+        # Moving through day 28 guarantees that adding four days crosses into
+        # the next month for every valid calendar month.
         next_month = (budget.period_start.replace(day=28) + timedelta(days=4)).replace(day=1)
         return budget.period_end >= next_month
 

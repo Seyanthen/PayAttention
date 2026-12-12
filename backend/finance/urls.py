@@ -24,6 +24,8 @@ from .views import (
     import_transactions_view
 )
 
+# The router supplies standard list/detail CRUD routes for the model APIs.
+# Hand-written routes below cover reports and operations that are not CRUD.
 router = DefaultRouter()
 router.register("accounts", AccountViewSet, basename="account")
 router.register("categories", CategoryViewSet, basename="category")
@@ -33,6 +35,8 @@ router.register("recurring-transactions", RecurringTransactionViewSet, basename=
 router.register("goals", GoalViewSet, basename="goal")
 
 urlpatterns = [
+    # Health checks stay outside authentication so load balancers can probe
+    # the service even when no user token is available.
     path("health/", health, name="health"),
     path("health/ready/", readiness, name="readiness"),
     path("me/", me, name="me"),
@@ -48,7 +52,8 @@ urlpatterns = [
     # while excluding numeric IDs used by the router's budget detail route.
     re_path(r"^budgets/(?P<month>\d{4}-\d{2}|[A-Za-z][A-Za-z0-9-]*)/$", budgets_for_month, name="budgets-for-month"),
     
-    # endpoints for exporting and importing csv for transactions summary
+    # CSV endpoints use dedicated views because they return/download files
+    # rather than normal JSON model representations.
     path(
     "transactions/export/",
     export_transactions,
